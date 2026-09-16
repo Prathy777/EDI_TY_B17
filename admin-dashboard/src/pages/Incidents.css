@@ -1,0 +1,2 @@
+.incidents-header { margin-bottom: 20px; }
+.stat-card.selected { border-color: var(--accent-primary) !important; background: rgba(59,130,246,0.08); }

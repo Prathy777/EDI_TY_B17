@@ -1,0 +1,42 @@
+.scenario-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition: var(--transition);
+}
+.scenario-card:hover { border-color: rgba(255,255,255,0.12); background: var(--bg-card-hover); }
+
+.sim-log {
+  max-height: 480px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sim-log-entry {
+  display: flex;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-family: 'JetBrains Mono', monospace;
+  background: var(--bg-secondary);
+}
+
+.sim-log-ts {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  padding-top: 1px;
+}
+
+.sim-log-msg { color: var(--text-secondary); }
+.sim-log-success .sim-log-msg { color: var(--success); }
+.sim-log-error .sim-log-msg { color: var(--danger); }
+.sim-log-warning .sim-log-msg { color: var(--warning); }

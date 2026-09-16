@@ -1,0 +1,73 @@
+version: "3.9"
+
+services:
+  # ─── PostgreSQL ──────────────────────────────────────────────────
+  db:
+    image: postgres:15-alpine
+    container_name: resq_db
+    environment:
+      POSTGRES_USER: resq
+      POSTGRES_PASSWORD: resq_pass
+      POSTGRES_DB: resq_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - resq_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U resq"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ─── MQTT Broker (Mosquitto) ──────────────────────────────────────
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: resq_mqtt
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf
+    command: mosquitto -c /mosquitto/config/mosquitto.conf
+
+  # ─── ResQ Backend ─────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: resq_backend
+    environment:
+      DATABASE_URL: postgresql+asyncpg://resq:resq_pass@db:5432/resq_db
+      MQTT_HOST: mosquitto
+      MQTT_PORT: 1883
+      SECRET_KEY: resq-dev-secret-change-in-prod
+      DEBUG: "true"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      mosquitto:
+        condition: service_started
+    volumes:
+      - ./backend:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ─── Admin Dashboard ──────────────────────────────────────────────
+  dashboard:
+    image: node:20-alpine
+    container_name: resq_dashboard
+    working_dir: /app
+    volumes:
+      - ./admin-dashboard:/app
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: http://localhost:8000
+      VITE_WS_URL: ws://localhost:8000
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    depends_on:
+      - backend
+
+volumes:
+  resq_db_data:
