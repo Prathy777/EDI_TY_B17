@@ -8,9 +8,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from sqlalchemy import select
 from app.config import settings
-from app.database import init_db
-from app.services.digital_twin import twin_registry
+from app.database import init_db, AsyncSessionLocal
+from app.models.building import Building
+from app.models.user import User
+from app.core.security import hash_password
+from app.services.digital_twin import twin_registry, DEMO_BUILDING_GRAPH
 from app.services.mqtt_service import mqtt_service
 from app.services.websocket_manager import ws_manager
 from app.routers import auth, buildings, incidents, routing, sensors, websocket
@@ -23,6 +27,42 @@ logger = logging.getLogger("resq")
 # Startup / Shutdown
 # ─────────────────────────────────────────────────────────────────────────────
 
+async def _seed_initial_data():
+    async with AsyncSessionLocal() as db:
+        # Seed demo building
+        result = await db.execute(select(Building).where(Building.id == "bldg_001"))
+        building = result.scalar_one_or_none()
+        if not building:
+            building = Building(
+                id="bldg_001",
+                name="Engineering Block A",
+                description="Demo building for ResQ Emergency Management",
+                address="Campus Main Road",
+                floors=3,
+                graph_json=DEMO_BUILDING_GRAPH,
+                overall_status="SAFE",
+            )
+            db.add(building)
+            await db.commit()
+            logger.info("✅ Demo building seeded in database: bldg_001")
+
+        # Seed default admin user
+        result = await db.execute(select(User).where(User.email == "admin@resq.local"))
+        admin = result.scalar_one_or_none()
+        if not admin:
+            admin = User(
+                name="ResQ Admin",
+                email="admin@resq.local",
+                password_hash=hash_password("Admin@123"),
+                role="ADMIN",
+                building_id="bldg_001",
+                is_active=True,
+            )
+            db.add(admin)
+            await db.commit()
+            logger.info("✅ Default admin user seeded: admin@resq.local (Admin@123)")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("🚀 ResQ starting up…")
@@ -31,11 +71,14 @@ async def lifespan(app: FastAPI):
     await init_db()
     logger.info("✅ Database initialised")
 
-    # 2. Load demo building digital twin
+    # 2. Seed default building and admin user
+    await _seed_initial_data()
+
+    # 3. Load demo building digital twin
     demo_twin = twin_registry.load_demo_building()
     logger.info(f"✅ Digital Twin loaded: {demo_twin.name} ({len(demo_twin.nodes)} nodes, {len(demo_twin.edges)} edges)")
 
-    # 3. Register Digital Twin change → WebSocket broadcast callback
+    # 4. Register Digital Twin change → WebSocket broadcast callback
     async def on_twin_change(building_id: str, change: dict):
         await ws_manager.broadcast_to_building(building_id, {
             "type": "GRAPH_UPDATED",
@@ -44,7 +87,7 @@ async def lifespan(app: FastAPI):
         })
     demo_twin.register_change_callback(on_twin_change)
 
-    # 4. Register MQTT alert → incident auto-creation callback
+    # 5. Register MQTT alert → incident auto-creation callback
     async def on_sensor_alert(reading):
         building_id = reading.building_id
         twin = twin_registry.get(building_id)
@@ -66,9 +109,10 @@ async def lifespan(app: FastAPI):
 
     mqtt_service.register_alert_callback(on_sensor_alert)
 
-    # 5. Start MQTT client in background (non-blocking)
+    # 6. Start MQTT client in background (non-blocking)
+    mqtt_task = None
     if settings.MQTT_HOST:
-        asyncio.create_task(
+        mqtt_task = asyncio.create_task(
             mqtt_service.start(settings.MQTT_HOST, settings.MQTT_PORT,
                                settings.MQTT_USERNAME, settings.MQTT_PASSWORD)
         )
@@ -79,6 +123,12 @@ async def lifespan(app: FastAPI):
 
     # Shutdown
     mqtt_service.stop()
+    if mqtt_task and not mqtt_task.done():
+        mqtt_task.cancel()
+        try:
+            await mqtt_task
+        except (asyncio.CancelledError, Exception):
+            pass
     logger.info("ResQ shut down.")
 
 

@@ -114,13 +114,13 @@ export default function App() {
       case 'incidents':
         return <IncidentsPage buildingId={DEMO_BUILDING_ID} onRefresh={incidentRefresh} />
       case 'building-map':
-        return <BuildingMapPage buildingState={buildingState} buildingId={DEMO_BUILDING_ID} />
+        return <BuildingMapPage buildingState={buildingState} buildingId={DEMO_BUILDING_ID} incidents={incidents} onBuildingStateChange={setBuildingState} onIncidentsChange={setIncidents} />
       case 'sensors':
         return <SensorsPage buildingId={DEMO_BUILDING_ID} />
       case 'simulation':
         return <SimulationPage buildingId={DEMO_BUILDING_ID} incidents={incidents} />
       case 'audit-log':
-        return <AuditLogPage />
+        return <AuditLogPage events={wsEvents} />
       default:
         return <DashboardPage buildingState={buildingState} incidents={incidents} wsEvents={wsEvents} buildingId={DEMO_BUILDING_ID} />
     }
@@ -142,15 +142,33 @@ export default function App() {
   )
 }
 
-// Placeholder for Audit Log page
-function AuditLogPage() {
+function AuditLogPage({ events }) {
   return (
     <div className="page">
       <div className="card">
-        <div className="card-title" style={{ marginBottom: 20 }}>📋 Audit Log</div>
-        <div style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-          Audit log viewer coming soon. All events are persisted in the database.
+        <div className="card-header">
+          <span className="card-title">Building event history</span>
+          <span className="badge badge-info">{events.length} this session</span>
         </div>
+        {events.length === 0 ? (
+          <div className="empty-state">
+            <strong>No live events received</strong>
+            <span>Building updates will appear here when the ResQ server sends them.</span>
+          </div>
+        ) : (
+          <div className="event-history">
+            {events.map((event, index) => (
+              <div className="event-history-row" key={`${event.type || 'event'}-${event.timestamp || index}-${index}`}>
+                <span className="event-history-mark" />
+                <div className="event-history-content">
+                  <strong>{String(event.type || 'Building update').replace(/_/g, ' ')}</strong>
+                  <span>{event.message || event.data?.message || event.data?.location_description || 'ResQ building state update'}</span>
+                </div>
+                <time>{event.timestamp ? new Date(event.timestamp).toLocaleTimeString('en-IN', { hour12: false }) : 'Live'}</time>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )

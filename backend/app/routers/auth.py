@@ -22,6 +22,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
     building_id: str | None = None
+    role: str | None = "USER"
 
 
 class TokenResponse(BaseModel):
@@ -39,20 +40,12 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
     if result.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    import uuid
-    building_id = None
-    if req.building_id:
-        try:
-            building_id = uuid.UUID(req.building_id)
-        except ValueError:
-            pass
-
     user = User(
         name=req.name,
         email=req.email,
         password_hash=hash_password(req.password),
-        building_id=building_id,
-        role="USER",
+        building_id=req.building_id,
+        role=req.role or "USER",
     )
     db.add(user)
     await db.flush()

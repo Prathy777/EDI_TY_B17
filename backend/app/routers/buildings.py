@@ -105,6 +105,7 @@ async def get_offline_cache(building_id: str, db: AsyncSession = Depends(get_db)
 @router.post("/", dependencies=[Depends(require_admin)])
 async def create_building(req: BuildingCreate, db: AsyncSession = Depends(get_db)):
     b = Building(
+        id=str(uuid.uuid4()),
         name=req.name,
         description=req.description,
         address=req.address,
@@ -117,20 +118,17 @@ async def create_building(req: BuildingCreate, db: AsyncSession = Depends(get_db
 
     # Register in twin registry
     from app.services.digital_twin import BuildingDigitalTwin
-    twin = BuildingDigitalTwin(str(b.id), b.name)
+    twin = BuildingDigitalTwin(b.id, b.name)
     twin.load_from_dict(DEMO_BUILDING_GRAPH)
     twin_registry.register(twin)
 
-    return {"id": str(b.id), "name": b.name}
+    return {"id": b.id, "name": b.name}
 
 
 async def _get_or_404(building_id: str, db: AsyncSession) -> Building:
-    try:
-        bid = uuid.UUID(building_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid building ID")
-    result = await db.execute(select(Building).where(Building.id == bid))
+    result = await db.execute(select(Building).where(Building.id == building_id))
     b = result.scalar_one_or_none()
     if not b:
         raise HTTPException(status_code=404, detail="Building not found")
     return b
+

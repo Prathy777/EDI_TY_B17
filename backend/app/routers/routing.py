@@ -85,11 +85,6 @@ async def start_evacuation_session(
     db: AsyncSession = Depends(get_db),
 ):
     """Start an evacuation session and return the initial route."""
-    try:
-        bid = uuid.UUID(req.building_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid building_id")
-
     twin = twin_registry.get(req.building_id)
     if not twin:
         raise HTTPException(status_code=404, detail="Digital twin not loaded")
@@ -114,7 +109,7 @@ async def start_evacuation_session(
     session = EvacuationSession(
         user_id=current_user.id,
         incident_id=incident_id,
-        building_id=bid,
+        building_id=req.building_id,
         start_node=req.start_node,
         current_node=req.start_node,
         target_node=route.target_node_id if route.is_valid else None,
@@ -144,8 +139,10 @@ async def update_location(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update user's current node during evacuation."""
-    sid = uuid.UUID(session_id)
+    try:
+        sid = uuid.UUID(session_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid session_id")
     result = await db.execute(
         select(EvacuationSession).where(
             and_(EvacuationSession.id == sid, EvacuationSession.user_id == current_user.id)
@@ -167,8 +164,10 @@ async def mark_safe(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Mark user as safe — they've reached the assembly point."""
-    sid = uuid.UUID(session_id)
+    try:
+        sid = uuid.UUID(session_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid session_id")
     result = await db.execute(
         select(EvacuationSession).where(
             and_(EvacuationSession.id == sid, EvacuationSession.user_id == current_user.id)

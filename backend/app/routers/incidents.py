@@ -48,7 +48,7 @@ async def list_incidents(
     query = select(Incident)
     conditions = []
     if building_id:
-        conditions.append(Incident.building_id == uuid.UUID(building_id))
+        conditions.append(Incident.building_id == building_id)
     if state:
         conditions.append(Incident.state == state)
     if conditions:
@@ -75,13 +75,8 @@ async def report_incident(
     if req.severity not in VALID_SEVERITIES:
         raise HTTPException(status_code=400, detail=f"Invalid severity. Valid: {VALID_SEVERITIES}")
 
-    try:
-        bid = uuid.UUID(req.building_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid building_id")
-
     incident = Incident(
-        building_id=bid,
+        building_id=req.building_id,
         type=req.type,
         severity=req.severity,
         state="REPORTED",
@@ -97,7 +92,7 @@ async def report_incident(
     await db.flush()
     await db.refresh(incident)
 
-    await _log(db, "USER", str(current_user.id), "INCIDENT_REPORTED", bid, incident.id,
+    await _log(db, "USER", str(current_user.id), "INCIDENT_REPORTED", req.building_id, incident.id,
                {"type": req.type, "node": req.origin_node})
 
     # Notify admins
@@ -316,6 +311,7 @@ def _incident_dict(i: Incident) -> dict:
         "state": i.state,
         "origin_node": i.origin_node,
         "affected_nodes": i.affected_nodes,
+        "affected_edges": i.affected_edges,
         "confidence": i.confidence,
         "sources": i.sources,
         "description": i.description,

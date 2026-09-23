@@ -22,7 +22,7 @@ export default function LoginPage({ onLogin }) {
   }
 
   return (
-    <div style={{
+    <div className="login-shell" style={{
       minHeight: '100vh',
       display: 'flex',
       alignItems: 'center',
@@ -31,14 +31,14 @@ export default function LoginPage({ onLogin }) {
       padding: 20,
     }}>
       {/* Background glow */}
-      <div style={{
+      <div className="login-glow" style={{
         position: 'fixed', top: '20%', left: '50%', transform: 'translateX(-50%)',
         width: 600, height: 600,
         background: 'radial-gradient(circle, rgba(239,68,68,0.08) 0%, transparent 70%)',
         pointerEvents: 'none',
       }} />
 
-      <div style={{
+      <div className="login-panel" style={{
         width: '100%', maxWidth: 400,
         background: 'var(--bg-card)',
         border: '1px solid var(--border)',
@@ -49,7 +49,7 @@ export default function LoginPage({ onLogin }) {
       }}>
         {/* Logo */}
         <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <div style={{
+          <div className="login-mark" style={{
             width: 56, height: 56,
             background: 'linear-gradient(135deg, var(--danger), #f97316)',
             borderRadius: 16,
@@ -69,7 +69,6 @@ export default function LoginPage({ onLogin }) {
               type="email"
               value={email}
               onChange={e => setEmail(e.target.value)}
-              placeholder="admin@resq.local"
               required
             />
           </div>
@@ -80,7 +79,6 @@ export default function LoginPage({ onLogin }) {
               type="password"
               value={password}
               onChange={e => setPassword(e.target.value)}
-              placeholder="••••••••"
               required
             />
           </div>

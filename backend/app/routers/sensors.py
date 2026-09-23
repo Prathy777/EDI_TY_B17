@@ -45,7 +45,7 @@ async def get_sensor_status(building_id: str, db: AsyncSession = Depends(get_db)
     """Return latest reading per sensor for a building."""
     result = await db.execute(
         select(SensorReading)
-        .where(SensorReading.building_id == uuid.UUID(building_id))
+        .where(SensorReading.building_id == building_id)
         .order_by(desc(SensorReading.timestamp))
         .limit(200)
     )
@@ -100,15 +100,10 @@ async def submit_reading(
     IoT device submits a sensor reading.
     Also triggers MQTT service processing pipeline.
     """
-    try:
-        bid = uuid.UUID(req.building_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid building_id")
-
     # Persist reading
     reading = SensorReading(
         sensor_id=req.sensor_id,
-        building_id=bid,
+        building_id=req.building_id,
         node_id=req.node_id,
         sensor_type=req.sensor_type,
         value=req.value,
@@ -146,18 +141,13 @@ async def simulate_event(
     Admin simulation panel: inject a test disaster event.
     Creates an incident and optionally auto-confirms it.
     """
-    try:
-        bid = uuid.UUID(req.building_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid building_id")
-
     # Map incident type to sensor readings
     sensor_payloads = _incident_to_sensor_payloads(req)
     for payload in sensor_payloads:
         payload["building_id"] = req.building_id
         sr = SensorReading(
             sensor_id=payload["sensor_id"],
-            building_id=bid,
+            building_id=req.building_id,
             node_id=req.origin_node,
             sensor_type=payload["sensor_type"],
             value=payload["value"],
@@ -168,7 +158,7 @@ async def simulate_event(
 
     # Create incident record
     incident = Incident(
-        building_id=bid,
+        building_id=req.building_id,
         type=req.incident_type,
         severity=req.severity,
         state="REPORTED",
@@ -209,7 +199,7 @@ async def simulate_event(
         actor_type="ADMIN",
         actor_id=str(current_user.id),
         action="SIMULATION_TRIGGERED",
-        building_id=bid,
+        building_id=req.building_id,
         incident_id=incident.id,
         details={"incident_type": req.incident_type, "origin_node": req.origin_node},
     )
