@@ -17,13 +17,29 @@ const TYPE_LABEL = {
   STAIRCASE: 'STAIR CORE', EXIT: 'BUILDING EXIT', ASSEMBLY_POINT: 'ASSEMBLY AREA', DOOR: 'ACCESS POINT',
 }
 
-const ROOM_LAYOUT = {
-  n_201: { x: 115, y: 83 }, n_corrA: { x: 350, y: 83 }, n_junc_f2: { x: 620, y: 83 },
-  n_stairA_f2: { x: 870, y: 83 }, n_202: { x: 115, y: 208 }, n_corrB: { x: 350, y: 208 },
-  n_lab204: { x: 620, y: 208 }, n_stairB_f2: { x: 870, y: 208 },
-  n_stairA_f1: { x: 870, y: 83 }, n_stairB_f1: { x: 870, y: 208 },
-  n_stairA_gf: { x: 870, y: 83 }, n_exitA: { x: 585, y: 83 }, n_assemblyA: { x: 255, y: 83 },
-  n_stairB_gf: { x: 870, y: 208 }, n_exitB: { x: 585, y: 208 }, n_assemblyB: { x: 255, y: 208 },
+const MAP_WIDTH = 1200
+const MAP_HEIGHT = 500
+
+// Each floor uses the same fixed scale and roomy lane spacing. Small screens
+// scroll the plan horizontally instead of shrinking rooms into one another.
+const FLOOR_LAYOUT = {
+  n_201: { x: 160, y: 72 }, n_203: { x: 160, y: 168 }, n_202: { x: 160, y: 264 }, n_lab204: { x: 160, y: 360 }, n_205: { x: 160, y: 448 },
+  n_corrA: { x: 390, y: 72 }, n_corrC_f2: { x: 390, y: 168 }, n_corrB: { x: 390, y: 264 },
+  n_junc_f2: { x: 620, y: 120 }, n_juncC_f2: { x: 620, y: 384 },
+  n_stairA_f2: { x: 850, y: 120 }, n_stairB_f2: { x: 850, y: 336 },
+  n_stairC_f2: { x: 850, y: 424 },
+
+  n_101: { x: 160, y: 136 }, n_102: { x: 160, y: 360 },
+  n_corrA_f1: { x: 390, y: 136 }, n_corrB_f1: { x: 390, y: 360 }, n_juncC_f1: { x: 620, y: 248 },
+  n_stairA_f1: { x: 850, y: 136 }, n_stairB_f1: { x: 850, y: 360 },
+  n_stairC_f1: { x: 850, y: 424 },
+
+  n_001: { x: 160, y: 136 }, n_002: { x: 160, y: 360 },
+  n_corrA_gf: { x: 390, y: 136 }, n_corrB_gf: { x: 390, y: 360 }, n_juncC_gf: { x: 620, y: 248 },
+  n_stairA_gf: { x: 620, y: 72 }, n_stairB_gf: { x: 620, y: 432 },
+  n_exitA: { x: 850, y: 72 }, n_exitB: { x: 850, y: 432 },
+  n_stairC_gf: { x: 620, y: 300 }, n_exitC: { x: 850, y: 300 }, n_assemblyC: { x: 1080, y: 300 },
+  n_assemblyA: { x: 1080, y: 72 }, n_assemblyB: { x: 1080, y: 432 },
 }
 
 function nodeSize(type) {
@@ -36,9 +52,7 @@ function nodeSize(type) {
 }
 
 function nodeCenter(node) {
-  return ROOM_LAYOUT[node.node_id] || {
-    x: 100 + (node.position?.x || 0), y: 80 + (node.position?.y || 0) * 0.45,
-  }
+  return FLOOR_LAYOUT[node.node_id] || { x: 130, y: 310 }
 }
 
 function connectionPath(edge, nodesById) {
@@ -70,7 +84,7 @@ function floorLabel(floor) {
 export default function BuildingMapPage({ buildingState, buildingId, incidents = [], onBuildingStateChange, onIncidentsChange }) {
   const [selectedNodeId, setSelectedNodeId] = useState('n_lab204')
   const [selectedEdgeId, setSelectedEdgeId] = useState('e_junc_stairA_f2')
-  const [startNode, setStartNode] = useState('n_201')
+  const [startNode, setStartNode] = useState('n_lab204')
   const [incidentType, setIncidentType] = useState('FIRE')
   const [originNode, setOriginNode] = useState('n_lab204')
   const [severity, setSeverity] = useState('HIGH')
@@ -97,6 +111,18 @@ export default function BuildingMapPage({ buildingState, buildingId, incidents =
   }).filter(Boolean))
   const brokenCount = edges.filter(edgeIsBlocked).length
   const openCount = edges.length - brokenCount
+
+  useEffect(() => {
+    let current = true
+    Promise.all([buildingApi.state(buildingId), incidentApi.list(buildingId)])
+      .then(([freshState, freshIncidents]) => {
+        if (!current) return
+        onBuildingStateChange?.(freshState)
+        onIncidentsChange?.(freshIncidents)
+      })
+      .catch(error => setNotice({ type: 'error', text: `Building state could not be refreshed: ${error.message}` }))
+    return () => { current = false }
+  }, [buildingId, onBuildingStateChange, onIncidentsChange])
 
   useEffect(() => {
     if (activeIncidentId || !activeIncidents.length) return
@@ -341,8 +367,9 @@ function FloorPanel({ floor, nodes, edges, nodesById, routeNodeIds, routeEdgeIds
         <div><h3>{floorLabel(floor)}</h3><span>{nodes.length} mapped zones · {edges.length} corridor links</span></div>
         <div className="floor-mini-state"><span className="live-status-mark" /> Live state</div>
       </div>
+      <div className="floor-map-scroll" aria-label={`${floorLabel(floor)} map; scroll horizontally to inspect all zones`}>
       <div className="floor-plan-canvas">
-        <svg className="floor-connectors" viewBox="0 0 1000 285" preserveAspectRatio="none" aria-label={`${floorLabel(floor)} corridor connections`}>
+        <svg className="floor-connectors" viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`} preserveAspectRatio="none" aria-label={`${floorLabel(floor)} corridor connections`}>
           <defs>
             <filter id={`route-glow-${floor}`} x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
           </defs>
@@ -371,6 +398,7 @@ function FloorPanel({ floor, nodes, edges, nodesById, routeNodeIds, routeEdgeIds
         {nodes.map(node => <ZoneCard key={node.node_id} node={node} selected={node.node_id === selectedNodeId} onSelect={() => onSelectNode(node.node_id)} route={routeNodeIds.has(node.node_id)} />)}
         {nodes.length === 0 && <div className="floor-no-data">No zones are mapped on this floor.</div>}
       </div>
+      </div>
     </section>
   )
 }
@@ -385,7 +413,7 @@ function ZoneCard({ node, selected, onSelect, route }) {
   return (
     <button
       className={`zone-card type-${node.type.toLowerCase()} status-${status.toLowerCase()} ${selected ? 'is-selected' : ''} ${route ? 'is-on-route' : ''}`}
-      style={{ left: `${position.x / 10}%`, top: `${position.y / 2.85}%`, width: `${size.w / 10}%`, minHeight: `${size.h}px`, '--zone-fill': palette.fill, '--zone-stroke': palette.stroke, '--zone-ink': palette.ink }}
+      style={{ left: `${position.x / MAP_WIDTH * 100}%`, top: `${position.y / MAP_HEIGHT * 100}%`, width: `${size.w / MAP_WIDTH * 100}%`, minHeight: `${size.h}px`, '--zone-fill': palette.fill, '--zone-stroke': palette.stroke, '--zone-ink': palette.ink }}
       onClick={onSelect}
       title={`${node.label} · ${status}`}
     >

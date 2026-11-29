@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import String, Float, Boolean, Text, DateTime, ForeignKey, BigInteger
+from sqlalchemy import String, Float, Boolean, Text, DateTime, ForeignKey, BigInteger, Integer, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
@@ -88,3 +88,60 @@ class EvacuationSession(Base):
 
     # Relationships
     incident: Mapped[Optional["Incident"]] = relationship("Incident", back_populates="evacuation_sessions")
+
+
+class RoomOccupancy(Base):
+    """Configured capacity and estimated occupancy for a room graph node."""
+    __tablename__ = "room_occupancies"
+    __table_args__ = (UniqueConstraint("building_id", "node_id", name="uq_room_occupancy_building_node"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    building_id: Mapped[str] = mapped_column(String(64), ForeignKey("buildings.id", ondelete="CASCADE"), nullable=False, index=True)
+    node_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    maximum_capacity: Mapped[int] = mapped_column(Integer, nullable=False)
+    current_occupancy: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="ADMIN_ESTIMATE")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    updated_by: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+
+
+class EvacuationAssignment(Base):
+    """Authoritative route allocation, one row per registered or simulated group."""
+    __tablename__ = "evacuation_assignments"
+    __table_args__ = (UniqueConstraint("incident_id", "assignment_version", "participant_key", name="uq_assignment_participant_version"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("incidents.id", ondelete="CASCADE"), nullable=False, index=True)
+    building_id: Mapped[str] = mapped_column(String(64), ForeignKey("buildings.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    participant_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    simulated_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    start_node: Mapped[str] = mapped_column(String(64), nullable=False)
+    route_nodes: Mapped[list] = mapped_column(JSONB, nullable=False)
+    route_instructions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    exit_node: Mapped[str] = mapped_column(String(64), nullable=False)
+    assembly_node: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    assignment_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="ASSIGNED")
+    assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+
+
+class EvacuationAllocation(Base):
+    """Batch-level feasibility and totals for one authoritative plan version."""
+    __tablename__ = "evacuation_allocations"
+    __table_args__ = (UniqueConstraint("incident_id", "assignment_version", name="uq_allocation_incident_version"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("incidents.id", ondelete="CASCADE"), nullable=False, index=True)
+    building_id: Mapped[str] = mapped_column(String(64), ForeignKey("buildings.id", ondelete="CASCADE"), nullable=False, index=True)
+    assignment_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    planning_horizon_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    occupants_requested: Mapped[int] = mapped_column(Integer, nullable=False)
+    occupants_assigned: Mapped[int] = mapped_column(Integer, nullable=False)
+    registered_users_assigned: Mapped[int] = mapped_column(Integer, nullable=False)
+    simulated_occupants_assigned: Mapped[int] = mapped_column(Integer, nullable=False)
+    unassigned_by_origin: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    feasible: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

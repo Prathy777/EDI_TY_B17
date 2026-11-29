@@ -7,11 +7,12 @@ from sqlalchemy import select, desc
 from pydantic import BaseModel
 from app.database import get_db
 from app.models.incident import SensorReading, Incident, AuditLog
-from app.core.security import get_current_user, require_security_or_admin
+from app.core.security import get_current_user, require_security_or_admin, require_sensor_ingest
 from app.models.user import User
 from app.services.mqtt_service import mqtt_service
 from app.services.digital_twin import twin_registry, NodeStatus
 from app.services.websocket_manager import ws_manager
+from app.services.allocation import allocate_evacuation
 import uuid
 
 router = APIRouter(prefix="/sensors", tags=["sensors"])
@@ -41,7 +42,7 @@ class SimulationEventRequest(BaseModel):
 
 
 @router.get("/{building_id}")
-async def get_sensor_status(building_id: str, db: AsyncSession = Depends(get_db)):
+async def get_sensor_status(building_id: str, current_user: User = Depends(require_security_or_admin), db: AsyncSession = Depends(get_db)):
     """Return latest reading per sensor for a building."""
     result = await db.execute(
         select(SensorReading)
@@ -72,6 +73,7 @@ async def get_sensor_status(building_id: str, db: AsyncSession = Depends(get_db)
 async def get_sensor_history(
     sensor_id: str,
     limit: int = Query(50, le=200),
+    current_user: User = Depends(require_security_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
@@ -94,6 +96,7 @@ async def get_sensor_history(
 @router.post("/reading")
 async def submit_reading(
     req: SensorReadingRequest,
+    authorized_device=Depends(require_sensor_ingest),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -172,6 +175,7 @@ async def simulate_event(
     await db.flush()
     await db.refresh(incident)
 
+    twin = None
     if req.auto_confirm:
         incident.state = "ACTIVE"
         incident.confirmed_at = datetime.now(timezone.utc)
@@ -206,10 +210,18 @@ async def simulate_event(
     db.add(log)
     await db.flush()
 
+    allocation = None
+    if req.auto_confirm and twin:
+        try:
+            allocation = await allocate_evacuation(db, incident, twin)
+        except ValueError:
+            allocation = None
+
     return {
         "status": "simulation_started",
         "incident_id": str(incident.id),
         "incident_state": incident.state,
+        "evacuation_allocation": allocation,
     }
 
 

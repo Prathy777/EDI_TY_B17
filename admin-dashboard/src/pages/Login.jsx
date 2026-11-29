@@ -2,8 +2,11 @@ import { useState } from 'react'
 import { auth } from '../services/api'
 
 export default function LoginPage({ onLogin }) {
-  const [email, setEmail] = useState('admin@resq.local')
-  const [password, setPassword] = useState('Admin@123')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [name, setName] = useState('')
+  const [buildingId, setBuildingId] = useState('bldg_001')
+  const [mode, setMode] = useState('login')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -12,7 +15,9 @@ export default function LoginPage({ onLogin }) {
     setLoading(true)
     setError('')
     try {
-      const data = await auth.login(email, password)
+      const data = mode === 'login'
+        ? await auth.login(email, password)
+        : await auth.register(name, email, password, buildingId)
       onLogin(data)
     } catch (err) {
       setError(err.message || 'Login failed')
@@ -58,10 +63,20 @@ export default function LoginPage({ onLogin }) {
             boxShadow: '0 0 32px rgba(239,68,68,0.4)',
           }}>🆘</div>
           <div style={{ fontSize: '1.6rem', fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--text-primary)' }}>ResQ</div>
-          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 4 }}>Admin Dashboard · Emergency Management</div>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 4 }}>Emergency Management · {mode === 'login' ? 'Sign in' : 'Create occupant account'}</div>
         </div>
 
         <form onSubmit={handleLogin}>
+          {mode === 'register' && <>
+          <div className="form-group">
+            <label className="form-label">Full name</label>
+            <input className="form-input" value={name} onChange={e => setName(e.target.value)} required maxLength={128} />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Building ID</label>
+            <input className="form-input" value={buildingId} onChange={e => setBuildingId(e.target.value)} required />
+          </div>
+          </>}
           <div className="form-group">
             <label className="form-label">Email</label>
             <input
@@ -79,6 +94,7 @@ export default function LoginPage({ onLogin }) {
               type="password"
               value={password}
               onChange={e => setPassword(e.target.value)}
+              minLength={mode === 'register' ? 12 : undefined}
               required
             />
           </div>
@@ -92,14 +108,15 @@ export default function LoginPage({ onLogin }) {
           )}
 
           <button type="submit" className="btn btn-danger btn-lg" style={{ width: '100%', justifyContent: 'center' }} disabled={loading}>
-            {loading ? <><span className="spinner" style={{ width: 16, height: 16 }} /> Authenticating…</> : '🔐 Sign In'}
+            {loading ? <><span className="spinner" style={{ width: 16, height: 16 }} /> Please wait…</> : mode === 'login' ? '🔐 Sign In' : 'Create account'}
           </button>
         </form>
 
-        <div style={{ marginTop: 20, padding: 14, background: 'var(--bg-secondary)', borderRadius: 10, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-          <strong style={{ color: 'var(--text-secondary)' }}>Demo credentials</strong><br />
-          Email: admin@resq.local<br />
-          Password: Admin@123
+        <div style={{ marginTop: 16, textAlign: 'center', color: 'var(--text-muted)', fontSize: '.8rem' }}>
+          {mode === 'login' ? 'Occupant joining this demo?' : 'Already registered?'}{' '}
+          <button type="button" className="btn btn-ghost" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
+            {mode === 'login' ? 'Create an account' : 'Sign in'}
+          </button>
         </div>
       </div>
     </div>

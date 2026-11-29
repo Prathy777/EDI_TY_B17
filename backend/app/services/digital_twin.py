@@ -76,6 +76,7 @@ class Node:
     floor: int
     position: dict[str, float]      # {x, y} for map rendering
     capacity: int = 50
+    throughput_per_minute: float = 12.0
     current_occupancy: int = 0
     sensors: list[str] = field(default_factory=list)
     accessible: bool = True         # wheelchair accessible
@@ -89,6 +90,7 @@ class Node:
             "floor": self.floor,
             "position": self.position,
             "capacity": self.capacity,
+            "throughput_per_minute": self.throughput_per_minute,
             "current_occupancy": self.current_occupancy,
             "sensors": self.sensors,
             "accessible": self.accessible,
@@ -112,6 +114,8 @@ class Edge:
     traversal_time_s: float
     bidirectional: bool = True
     capacity: int = 100
+    throughput_per_minute: float = 12.0
+    occupancy_estimate: int = 0
     accessible: bool = True
     floor_change: bool = False
     floor_from: Optional[int] = None
@@ -126,6 +130,9 @@ class Edge:
             "type": self.type.value,
             "distance_m": self.distance_m,
             "traversal_time_s": self.traversal_time_s,
+            "capacity": self.capacity,
+            "throughput_per_minute": self.throughput_per_minute,
+            "occupancy_estimate": self.occupancy_estimate,
             "bidirectional": self.bidirectional,
             "accessible": self.accessible,
             "floor_change": self.floor_change,
@@ -154,6 +161,11 @@ class BuildingDigitalTwin:
         self.edges: dict[str, Edge] = {}
         self.overall_status: BuildingStatus = BuildingStatus.SAFE
         self.active_incidents: list[str] = []
+        self._incident_nodes: dict[str, set[str]] = {}
+        self._incident_origins: dict[str, str] = {}
+        self._incident_edges: dict[str, set[str]] = {}
+        self._incident_blocked_nodes: dict[str, set[str]] = {}
+        self._incident_blocked_edges: dict[str, set[str]] = {}
         self.last_updated: datetime = datetime.now(timezone.utc)
         self._change_callbacks: list = []  # coroutines called on any state change
 
@@ -177,6 +189,7 @@ class BuildingDigitalTwin:
                 floor=n["floor"],
                 position=n.get("position", {"x": 0, "y": 0}),
                 capacity=n.get("capacity", 50),
+                throughput_per_minute=n.get("throughput_per_minute", 12.0),
                 sensors=n.get("sensors", []),
                 accessible=n.get("accessible", True),
             )
@@ -194,6 +207,9 @@ class BuildingDigitalTwin:
                 type=EdgeType(e["type"]),
                 distance_m=e["distance_m"],
                 traversal_time_s=e["traversal_time_s"],
+                capacity=e.get("capacity", 100),
+                throughput_per_minute=e.get("throughput_per_minute", 12.0),
+                occupancy_estimate=e.get("occupancy_estimate", 0),
                 bidirectional=e.get("bidirectional", True),
                 accessible=e.get("accessible", True),
                 floor_change=e.get("floor_change", False),
@@ -286,6 +302,16 @@ class BuildingDigitalTwin:
         if incident_id not in self.active_incidents:
             self.active_incidents.append(incident_id)
 
+        affected_nodes = {origin_node_id}
+        affected_edges = set()
+        for edge in self.edges.values():
+            if edge.from_node == origin_node_id or (edge.bidirectional and edge.to_node == origin_node_id):
+                affected_edges.add(edge.edge_id)
+                affected_nodes.add(edge.to_node if edge.from_node == origin_node_id else edge.from_node)
+        self._incident_nodes[incident_id] = affected_nodes
+        self._incident_origins[incident_id] = origin_node_id
+        self._incident_edges[incident_id] = affected_edges
+
         change = await self.update_node_state(
             origin_node_id,
             status=NodeStatus.DANGER,
@@ -318,17 +344,51 @@ class BuildingDigitalTwin:
         return changes
 
     async def resolve_incident(self, incident_id: str, origin_node_id: str) -> None:
-        """Clear incident state from the twin."""
+        """Remove this incident's hazard and closure effects from the twin."""
         if incident_id in self.active_incidents:
             self.active_incidents.remove(incident_id)
+        affected_nodes = self._incident_nodes.pop(incident_id, {origin_node_id})
+        self._incident_origins.pop(incident_id, None)
+        affected_edges = self._incident_edges.pop(incident_id, set())
+        blocked_nodes = self._incident_blocked_nodes.pop(incident_id, set())
+        blocked_edges = self._incident_blocked_edges.pop(incident_id, set())
 
-        await self.update_node_state(
-            origin_node_id,
-            status=NodeStatus.CLEARED,
-            hazard_level=0.0,
-            hazard_type=None,
-        )
+        for node_id in affected_nodes | blocked_nodes:
+            node = self.nodes.get(node_id)
+            if not node:
+                continue
+            if any(node_id in nodes for nodes in self._incident_blocked_nodes.values()):
+                await self.update_node_state(node_id, status=NodeStatus.BLOCKED, blocked=True)
+            elif any(node_id in nodes for nodes in self._incident_nodes.values()):
+                is_origin = any(node_id == self._incident_origins.get(i) for i in self._incident_nodes)
+                await self.update_node_state(
+                    node_id,
+                    status=NodeStatus.DANGER if is_origin else NodeStatus.CAUTION,
+                    hazard_level=0.95 if is_origin else 0.3,
+                    hazard_type="ACTIVE_INCIDENT" if is_origin else None,
+                    blocked=False,
+                )
+            else:
+                await self.update_node_state(node_id, status=NodeStatus.SAFE, hazard_level=0.0, hazard_type=None, blocked=False)
+
+        for edge_id in affected_edges | blocked_edges:
+            edge = self.edges.get(edge_id)
+            if not edge:
+                continue
+            if any(edge_id in edges for edges in self._incident_blocked_edges.values()):
+                await self.update_edge_state(edge_id, passable=False, blocked=True)
+            else:
+                hazard = 0.2 if any(edge_id in edges for edges in self._incident_edges.values()) else 0.0
+                await self.update_edge_state(edge_id, passable=True, blocked=False, hazard_level=hazard)
         self._recalculate_overall_status()
+
+    def mark_node_blocked(self, incident_id: str, node_id: str) -> dict:
+        self._incident_blocked_nodes.setdefault(incident_id, set()).add(node_id)
+        return {"node_id": node_id}
+
+    def mark_edge_blocked(self, incident_id: str, edge_id: str) -> dict:
+        self._incident_blocked_edges.setdefault(incident_id, set()).add(edge_id)
+        return {"edge_id": edge_id}
 
     async def apply_delta(self, delta: dict) -> None:
         """Apply a compact state delta (used for local/offline sync)."""
@@ -456,8 +516,8 @@ class DigitalTwinRegistry:
 DEMO_BUILDING_GRAPH = {
     "nodes": [
         # Floor 2
-        {"node_id": "n_201", "label": "Room 201", "type": "ROOM", "floor": 2, "position": {"x": 100, "y": 200}, "capacity": 30, "sensors": []},
-        {"node_id": "n_202", "label": "Room 202", "type": "ROOM", "floor": 2, "position": {"x": 100, "y": 280}, "capacity": 30, "sensors": []},
+        {"node_id": "n_201", "label": "Room 201", "type": "ROOM", "floor": 2, "position": {"x": 100, "y": 200}, "capacity": 35, "sensors": []},
+        {"node_id": "n_202", "label": "Room 202", "type": "ROOM", "floor": 2, "position": {"x": 100, "y": 280}, "capacity": 25, "sensors": []},
         {"node_id": "n_lab204", "label": "Lab 204", "type": "ROOM", "floor": 2, "position": {"x": 340, "y": 280}, "capacity": 40, "sensors": ["sensor_smoke_204", "sensor_temp_204", "sensor_motion_204"]},
         {"node_id": "n_corrA", "label": "Corridor A", "type": "CORRIDOR", "floor": 2, "position": {"x": 220, "y": 200}, "capacity": 80, "sensors": ["sensor_smoke_corrA"]},
         {"node_id": "n_corrB", "label": "Corridor B", "type": "CORRIDOR", "floor": 2, "position": {"x": 220, "y": 280}, "capacity": 80, "sensors": []},
@@ -472,8 +532,8 @@ DEMO_BUILDING_GRAPH = {
         {"node_id": "n_stairB_gf", "label": "Staircase B (GF)", "type": "STAIRCASE", "floor": 0, "position": {"x": 460, "y": 400}, "capacity": 40, "sensors": []},
         {"node_id": "n_exitA", "label": "Exit A (East)", "type": "EXIT", "floor": 0, "position": {"x": 580, "y": 80}, "capacity": 200, "sensors": []},
         {"node_id": "n_exitB", "label": "Exit B (West)", "type": "EXIT", "floor": 0, "position": {"x": 580, "y": 400}, "capacity": 200, "sensors": []},
-        {"node_id": "n_assemblyA", "label": "Assembly Ground A", "type": "ASSEMBLY_POINT", "floor": 0, "position": {"x": 700, "y": 80}, "capacity": 500, "sensors": []},
-        {"node_id": "n_assemblyB", "label": "Assembly Ground B", "type": "ASSEMBLY_POINT", "floor": 0, "position": {"x": 700, "y": 400}, "capacity": 500, "sensors": []},
+        {"node_id": "n_assemblyA", "label": "Assembly Ground A", "type": "ASSEMBLY_POINT", "floor": 0, "position": {"x": 700, "y": 80, "map_x": 700, "map_y": 320}, "capacity": 500, "sensors": []},
+        {"node_id": "n_assemblyB", "label": "Assembly Ground B", "type": "ASSEMBLY_POINT", "floor": 0, "position": {"x": 700, "y": 400, "map_x": 900, "map_y": 320}, "capacity": 500, "sensors": []},
     ],
     "edges": [
         # Floor 2 connections
@@ -498,6 +558,71 @@ DEMO_BUILDING_GRAPH = {
         {"edge_id": "e_exitB_assembly", "from_node": "n_exitB", "to_node": "n_assemblyB", "type": "WALKWAY", "distance_m": 50, "traversal_time_s": 40},
     ],
 }
+
+# Extra rooms and looped corridors make the demo resilient to one failed link
+# and show useful alternative routes on every mapped floor.
+DEMO_BUILDING_GRAPH["nodes"].extend([
+    # Floor 2: a second cross-corridor and junction provide a bypass around
+    # either of the original corridor-to-junction connections.
+    {"node_id": "n_203", "label": "Room 203", "type": "ROOM", "floor": 2, "position": {"x": 115, "y": 300, "map_x": 115, "map_y": 300}, "capacity": 40, "sensors": ["sensor_smoke_203"]},
+    {"node_id": "n_205", "label": "Room 205", "type": "ROOM", "floor": 2, "position": {"x": 350, "y": 300, "map_x": 350, "map_y": 300}, "capacity": 32, "sensors": []},
+    {"node_id": "n_corrC_f2", "label": "Cross Corridor F2", "type": "CORRIDOR", "floor": 2, "position": {"x": 350, "y": 145, "map_x": 350, "map_y": 145}, "capacity": 70, "sensors": []},
+    {"node_id": "n_juncC_f2", "label": "Junction C · F2", "type": "JUNCTION", "floor": 2, "position": {"x": 790, "y": 300, "map_x": 790, "map_y": 300}, "capacity": 55, "sensors": []},
+    # Floor 1: two occupied rooms and a loop between parallel corridors.
+    {"node_id": "n_101", "label": "Room 101", "type": "ROOM", "floor": 1, "position": {"x": 115, "y": 85, "map_x": 115, "map_y": 85}, "capacity": 30, "sensors": ["sensor_smoke_101"]},
+    {"node_id": "n_102", "label": "Room 102", "type": "ROOM", "floor": 1, "position": {"x": 115, "y": 220, "map_x": 115, "map_y": 220}, "capacity": 26, "sensors": []},
+    {"node_id": "n_corrA_f1", "label": "North Corridor F1", "type": "CORRIDOR", "floor": 1, "position": {"x": 350, "y": 85, "map_x": 350, "map_y": 85}, "capacity": 75, "sensors": []},
+    {"node_id": "n_corrB_f1", "label": "South Corridor F1", "type": "CORRIDOR", "floor": 1, "position": {"x": 350, "y": 220, "map_x": 350, "map_y": 220}, "capacity": 75, "sensors": []},
+    {"node_id": "n_juncC_f1", "label": "Junction C · F1", "type": "JUNCTION", "floor": 1, "position": {"x": 620, "y": 150, "map_x": 620, "map_y": 150}, "capacity": 55, "sensors": []},
+    # Ground floor: two occupied rooms can reach either stair and either exit.
+    {"node_id": "n_001", "label": "Reception", "type": "ROOM", "floor": 0, "position": {"x": 100, "y": 85, "map_x": 100, "map_y": 85}, "capacity": 45, "sensors": []},
+    {"node_id": "n_002", "label": "Security Office", "type": "ROOM", "floor": 0, "position": {"x": 100, "y": 220, "map_x": 100, "map_y": 220}, "capacity": 18, "sensors": []},
+    {"node_id": "n_corrA_gf", "label": "North Corridor GF", "type": "CORRIDOR", "floor": 0, "position": {"x": 320, "y": 85, "map_x": 320, "map_y": 85}, "capacity": 90, "sensors": []},
+    {"node_id": "n_corrB_gf", "label": "South Corridor GF", "type": "CORRIDOR", "floor": 0, "position": {"x": 320, "y": 220, "map_x": 320, "map_y": 220}, "capacity": 90, "sensors": []},
+    {"node_id": "n_juncC_gf", "label": "Central Junction GF", "type": "JUNCTION", "floor": 0, "position": {"x": 420, "y": 150, "map_x": 420, "map_y": 150}, "capacity": 65, "sensors": []},
+])
+
+# A third independent stair/exit path is included for the three-device demo.
+DEMO_BUILDING_GRAPH["nodes"].extend([
+    {"node_id": "n_stairC_f2", "label": "Staircase C (F2)", "type": "STAIRCASE", "floor": 2, "position": {"x": 960, "y": 390, "map_x": 960, "map_y": 390}, "capacity": 60, "throughput_per_minute": 12, "sensors": []},
+    {"node_id": "n_stairC_f1", "label": "Staircase C (F1)", "type": "STAIRCASE", "floor": 1, "position": {"x": 960, "y": 390, "map_x": 960, "map_y": 390}, "capacity": 60, "throughput_per_minute": 12, "sensors": []},
+    {"node_id": "n_stairC_gf", "label": "Staircase C (GF)", "type": "STAIRCASE", "floor": 0, "position": {"x": 620, "y": 300, "map_x": 620, "map_y": 300}, "capacity": 60, "throughput_per_minute": 12, "sensors": []},
+    {"node_id": "n_exitC", "label": "Exit C (South)", "type": "EXIT", "floor": 0, "position": {"x": 850, "y": 300, "map_x": 850, "map_y": 300}, "capacity": 200, "throughput_per_minute": 12, "sensors": []},
+    {"node_id": "n_assemblyC", "label": "Assembly Ground C", "type": "ASSEMBLY_POINT", "floor": 0, "position": {"x": 1080, "y": 300, "map_x": 1080, "map_y": 300}, "capacity": 500, "throughput_per_minute": 30, "sensors": []},
+])
+
+DEMO_BUILDING_GRAPH["edges"].extend([
+    # Floor 2 resilient loop.
+    {"edge_id": "e_203_corrC_f2", "from_node": "n_203", "to_node": "n_corrC_f2", "type": "DOOR", "distance_m": 7, "traversal_time_s": 6},
+    {"edge_id": "e_205_corrB_f2", "from_node": "n_205", "to_node": "n_corrB", "type": "DOOR", "distance_m": 7, "traversal_time_s": 6},
+    {"edge_id": "e_corrA_corrC_f2", "from_node": "n_corrA", "to_node": "n_corrC_f2", "type": "CORRIDOR", "distance_m": 12, "traversal_time_s": 10},
+    {"edge_id": "e_corrC_corrB_f2", "from_node": "n_corrC_f2", "to_node": "n_corrB", "type": "CORRIDOR", "distance_m": 12, "traversal_time_s": 10},
+    {"edge_id": "e_corrC_juncC_f2", "from_node": "n_corrC_f2", "to_node": "n_juncC_f2", "type": "CORRIDOR", "distance_m": 14, "traversal_time_s": 11},
+    # The cross-corridor bypass feeds Staircase B. Keeping this separate from
+    # Staircase A makes a Junction F2 closure visibly reroute to Exit B.
+    {"edge_id": "e_juncC_stairB_f2", "from_node": "n_juncC_f2", "to_node": "n_stairB_f2", "type": "CORRIDOR", "distance_m": 18, "traversal_time_s": 14},
+    {"edge_id": "e_juncC_stairC_f2", "from_node": "n_juncC_f2", "to_node": "n_stairC_f2", "type": "CORRIDOR", "distance_m": 22, "traversal_time_s": 17, "throughput_per_minute": 12},
+    {"edge_id": "e_stairC_f2_f1", "from_node": "n_stairC_f2", "to_node": "n_stairC_f1", "type": "STAIRCASE", "distance_m": 8, "traversal_time_s": 12, "floor_change": True, "floor_from": 2, "floor_to": 1, "throughput_per_minute": 12},
+    {"edge_id": "e_stairC_f1_gf", "from_node": "n_stairC_f1", "to_node": "n_stairC_gf", "type": "STAIRCASE", "distance_m": 8, "traversal_time_s": 12, "floor_change": True, "floor_from": 1, "floor_to": 0, "throughput_per_minute": 12},
+    {"edge_id": "e_stairC_gf_exitC", "from_node": "n_stairC_gf", "to_node": "n_exitC", "type": "CORRIDOR", "distance_m": 20, "traversal_time_s": 16, "throughput_per_minute": 12},
+    {"edge_id": "e_exitC_assemblyC", "from_node": "n_exitC", "to_node": "n_assemblyC", "type": "WALKWAY", "distance_m": 50, "traversal_time_s": 40, "throughput_per_minute": 20},
+    # Floor 1 loop joins both stair cores.
+    {"edge_id": "e_101_corrA_f1", "from_node": "n_101", "to_node": "n_corrA_f1", "type": "DOOR", "distance_m": 7, "traversal_time_s": 6},
+    {"edge_id": "e_102_corrB_f1", "from_node": "n_102", "to_node": "n_corrB_f1", "type": "DOOR", "distance_m": 7, "traversal_time_s": 6},
+    {"edge_id": "e_corrA_corrB_f1", "from_node": "n_corrA_f1", "to_node": "n_corrB_f1", "type": "CORRIDOR", "distance_m": 14, "traversal_time_s": 11},
+    {"edge_id": "e_corrA_juncC_f1", "from_node": "n_corrA_f1", "to_node": "n_juncC_f1", "type": "CORRIDOR", "distance_m": 16, "traversal_time_s": 13},
+    {"edge_id": "e_corrB_juncC_f1", "from_node": "n_corrB_f1", "to_node": "n_juncC_f1", "type": "CORRIDOR", "distance_m": 16, "traversal_time_s": 13},
+    {"edge_id": "e_juncC_stairA_f1", "from_node": "n_juncC_f1", "to_node": "n_stairA_f1", "type": "CORRIDOR", "distance_m": 18, "traversal_time_s": 14},
+    {"edge_id": "e_juncC_stairB_f1", "from_node": "n_juncC_f1", "to_node": "n_stairB_f1", "type": "CORRIDOR", "distance_m": 18, "traversal_time_s": 14},
+    # Ground-floor loop reaches both exits and both stairs.
+    {"edge_id": "e_001_corrA_gf", "from_node": "n_001", "to_node": "n_corrA_gf", "type": "DOOR", "distance_m": 6, "traversal_time_s": 5},
+    {"edge_id": "e_002_corrB_gf", "from_node": "n_002", "to_node": "n_corrB_gf", "type": "DOOR", "distance_m": 6, "traversal_time_s": 5},
+    {"edge_id": "e_corrA_corrB_gf", "from_node": "n_corrA_gf", "to_node": "n_corrB_gf", "type": "CORRIDOR", "distance_m": 12, "traversal_time_s": 10},
+    {"edge_id": "e_corrA_juncC_gf", "from_node": "n_corrA_gf", "to_node": "n_juncC_gf", "type": "CORRIDOR", "distance_m": 12, "traversal_time_s": 10},
+    {"edge_id": "e_corrB_juncC_gf", "from_node": "n_corrB_gf", "to_node": "n_juncC_gf", "type": "CORRIDOR", "distance_m": 12, "traversal_time_s": 10},
+    {"edge_id": "e_juncC_exitA_gf", "from_node": "n_juncC_gf", "to_node": "n_exitA", "type": "CORRIDOR", "distance_m": 16, "traversal_time_s": 13},
+    {"edge_id": "e_juncC_exitB_gf", "from_node": "n_juncC_gf", "to_node": "n_exitB", "type": "CORRIDOR", "distance_m": 16, "traversal_time_s": 13},
+])
 
 
 # Global registry instance

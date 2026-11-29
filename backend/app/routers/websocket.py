@@ -1,6 +1,11 @@
 """WebSocket router — real-time connection endpoint"""
 import json
+import uuid
+from datetime import datetime, timezone
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, HTTPException
+from sqlalchemy import select
+from app.database import AsyncSessionLocal
+from app.models.user import User, RevokedToken
 from app.services.websocket_manager import ws_manager
 from app.services.digital_twin import twin_registry
 from app.config import settings
@@ -13,8 +18,22 @@ async def _authenticate_ws(token: str) -> dict:
     """Validate JWT token for WebSocket connections."""
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        return payload
-    except JWTError:
+        if payload.get("type") == "refresh" or not payload.get("jti"):
+            return {}
+        async with AsyncSessionLocal() as db:
+            revoked = await db.execute(select(RevokedToken.jti).where(RevokedToken.jti == payload["jti"]))
+            if revoked.scalar_one_or_none():
+                return {}
+            user_id = uuid.UUID(payload.get("sub", ""))
+            result = await db.execute(select(User).where(User.id == user_id, User.is_active.is_(True)))
+            user = result.scalar_one_or_none()
+            if not user:
+                return {}
+            payload["role"] = user.role
+            payload["building_id"] = user.building_id
+            payload["name"] = user.name
+            return payload
+    except (JWTError, ValueError):
         return {}
 
 
@@ -29,8 +48,14 @@ async def building_websocket(
     Clients connect here to receive real-time emergency events.
     """
     payload = await _authenticate_ws(token)
-    user_id = payload.get("sub", "anonymous")
-    role = payload.get("role", "USER")
+    if not payload:
+        await websocket.close(code=4401, reason="Authentication required")
+        return
+    user_id = payload["sub"]
+    role = payload["role"]
+    if role not in ("ADMIN", "SECURITY") and payload.get("building_id") != building_id:
+        await websocket.close(code=4403, reason="Not a building member")
+        return
 
     await ws_manager.connect(websocket, building_id, user_id, role)
 
@@ -79,9 +104,17 @@ async def _handle_client_message(
             }))
 
     elif msg_type == "LOCATION_UPDATE":
-        # Client updates their current node
         node_id = message.get("node_id")
-        if node_id:
+        twin = twin_registry.get(building_id)
+        if isinstance(node_id, str) and twin and node_id in twin.nodes:
+            async with AsyncSessionLocal() as db:
+                result = await db.execute(select(User).where(User.id == uuid.UUID(user_id), User.is_active.is_(True)))
+                user = result.scalar_one_or_none()
+                if not user or (user.role not in ("ADMIN", "SECURITY") and user.building_id != building_id):
+                    return
+                user.current_node = node_id
+                user.last_seen = datetime.now(timezone.utc)
+                await db.commit()
             await ws_manager.broadcast_to_admins({
                 "type": "USER_LOCATION_UPDATED",
                 "user_id": user_id,

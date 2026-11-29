@@ -22,8 +22,11 @@ class BuildingCreate(BaseModel):
 
 
 @router.get("/")
-async def list_buildings(db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Building))
+async def list_buildings(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    query = select(Building)
+    if current_user.role not in ("ADMIN", "SECURITY"):
+        query = query.where(Building.id == current_user.building_id)
+    result = await db.execute(query)
     buildings = result.scalars().all()
     return [
         {
@@ -38,7 +41,8 @@ async def list_buildings(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/{building_id}")
-async def get_building(building_id: str, db: AsyncSession = Depends(get_db)):
+async def get_building(building_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _require_member(current_user, building_id)
     b = await _get_or_404(building_id, db)
     return {
         "id": str(b.id),
@@ -51,8 +55,9 @@ async def get_building(building_id: str, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/{building_id}/graph")
-async def get_building_graph(building_id: str, db: AsyncSession = Depends(get_db)):
+async def get_building_graph(building_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Return the full building graph (nodes + edges) for map rendering."""
+    _require_member(current_user, building_id)
     twin = twin_registry.get(building_id)
     if twin:
         return twin.to_dict()
@@ -61,8 +66,9 @@ async def get_building_graph(building_id: str, db: AsyncSession = Depends(get_db
 
 
 @router.get("/{building_id}/state")
-async def get_building_state(building_id: str, db: AsyncSession = Depends(get_db)):
+async def get_building_state(building_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Return current Digital Twin state (live status of all nodes/edges)."""
+    _require_member(current_user, building_id)
     twin = twin_registry.get(building_id)
     if twin:
         return twin.to_dict()
@@ -70,11 +76,12 @@ async def get_building_state(building_id: str, db: AsyncSession = Depends(get_db
 
 
 @router.get("/{building_id}/cache")
-async def get_offline_cache(building_id: str, db: AsyncSession = Depends(get_db)):
+async def get_offline_cache(building_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     """
     Return the offline Emergency Package for the mobile app to cache locally.
     Includes graph, exits, assembly points, emergency instructions.
     """
+    _require_member(current_user, building_id)
     twin = twin_registry.get(building_id)
     b = await _get_or_404(building_id, db)
 
@@ -132,3 +139,7 @@ async def _get_or_404(building_id: str, db: AsyncSession) -> Building:
         raise HTTPException(status_code=404, detail="Building not found")
     return b
 
+
+def _require_member(current_user: User, building_id: str) -> None:
+    if current_user.role not in ("ADMIN", "SECURITY") and current_user.building_id != building_id:
+        raise HTTPException(status_code=403, detail="You are not a member of this building")

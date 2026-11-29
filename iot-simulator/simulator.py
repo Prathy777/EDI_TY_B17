@@ -9,17 +9,19 @@ import asyncio
 import json
 import time
 import random
+import os
 import httpx
 from datetime import datetime, timezone
 from dataclasses import dataclass
 
 
-BACKEND_URL = "http://localhost:8000"
-BUILDING_ID = "bldg_001"          # Demo building ID (loaded from twin registry)
+BACKEND_URL = os.getenv("RESQ_API_URL", "http://localhost:8000")
+BUILDING_ID = os.getenv("RESQ_BUILDING_ID", "bldg_001")
+IOT_API_KEY = os.getenv("IOT_API_KEY", "")
 
 # Admin credentials for simulation endpoint
-ADMIN_EMAIL = "admin@resq.local"
-ADMIN_PASSWORD = "Admin@123"
+ADMIN_EMAIL = os.getenv("RESQ_SIMULATOR_ADMIN_EMAIL", "")
+ADMIN_PASSWORD = os.getenv("RESQ_SIMULATOR_ADMIN_PASSWORD", "")
 
 
 @dataclass
@@ -87,7 +89,9 @@ class ResQSimulator:
         self._normal_running = False
 
     async def login(self) -> bool:
-        """Authenticate as admin."""
+        """Authenticate for incident simulation if admin credentials were configured."""
+        if not ADMIN_EMAIL or not ADMIN_PASSWORD:
+            return bool(IOT_API_KEY)
         try:
             resp = await self.client.post("/auth/login", data={
                 "username": ADMIN_EMAIL,
@@ -98,23 +102,11 @@ class ResQSimulator:
                 print(f"✅ Authenticated as admin")
                 return True
             else:
-                print(f"⚠️  Login failed: {resp.text}")
-                # Try registering admin first
-                await self._register_admin()
-                return await self.login()
+                print(f"⚠️  Admin login failed: {resp.text}")
+                return bool(IOT_API_KEY)
         except Exception as e:
             print(f"❌ Cannot connect to backend: {e}")
             return False
-
-    async def _register_admin(self):
-        try:
-            await self.client.post("/auth/register", json={
-                "name": "ResQ Admin",
-                "email": ADMIN_EMAIL,
-                "password": ADMIN_PASSWORD,
-            })
-        except Exception:
-            pass
 
     async def send_reading(self, sensor: VirtualSensor, alert: bool = False) -> None:
         """Send a single sensor reading to the backend."""
@@ -131,7 +123,9 @@ class ResQSimulator:
             "battery": round(random.uniform(0.85, 1.0), 2),
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
-        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        headers = {"X-ResQ-IoT-Key": IOT_API_KEY} if IOT_API_KEY else {}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
         try:
             resp = await self.client.post("/sensors/reading", json=payload, headers=headers)
             status = "🚨 ALERT" if alert else "📡 normal"
@@ -141,6 +135,9 @@ class ResQSimulator:
 
     async def simulate_event(self, incident_type: str, origin_node: str, severity: str = "HIGH") -> None:
         """Trigger a simulation event via admin API."""
+        if not self.token:
+            print("  ❌ Incident scenarios require RESQ_SIMULATOR_ADMIN_EMAIL and RESQ_SIMULATOR_ADMIN_PASSWORD.")
+            return
         headers = {"Authorization": f"Bearer {self.token}"}
         payload = {
             "building_id": BUILDING_ID,

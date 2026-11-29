@@ -1,0 +1,69 @@
+.occupancy-page .page-heading { margin-bottom: 20px; }
+.occupancy-page .page-heading h1, .occupant-header h1 { margin: 5px 0; color: var(--text-primary); }
+.occupancy-page .page-heading p, .occupant-header p { margin: 0; color: var(--text-secondary); }
+.occupancy-stats .stat-card small { display: block; margin-top: 5px; color: var(--text-muted); font-size: .69rem; }
+.occupancy-notice { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 9px; color: var(--text-secondary); background: var(--bg-card); }
+.occupancy-section { margin-top: 20px; padding: 20px; }
+.occupancy-room-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.occupancy-room { min-width: 0; padding: 15px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 11px; }
+.occupancy-room-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.occupancy-room-title strong, .occupancy-room-title small { display: block; }
+.occupancy-room-title small, .capacity-row small { color: var(--text-muted); font-size: .7rem; margin-top: 3px; }
+.occupancy-room-title b { color: var(--text-primary); font-size: 1.05rem; white-space: nowrap; }
+.occupancy-room-title b i { color: var(--text-muted); font-size: .8rem; font-style: normal; font-weight: 500; }
+.occupancy-meter { height: 6px; margin: 12px 0; border-radius: 8px; background: var(--bg-primary); overflow: hidden; }
+.occupancy-meter span { display: block; height: 100%; border-radius: inherit; background: #198267; }
+.occupancy-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.occupancy-inputs label, .capacity-row label { display: grid; gap: 4px; color: var(--text-muted); font-size: .68rem; }
+.occupancy-inputs input, .capacity-row input, .occupancy-room-footer select { width: 100%; min-width: 0; padding: 7px 8px; border-radius: 7px; border: 1px solid var(--border); color: var(--text-primary); background: var(--bg-card); }
+.occupancy-room-footer { display: flex; gap: 8px; margin-top: 10px; }
+.occupancy-room-footer select { flex: 1; }
+.occupancy-room-footer .btn { padding: 6px 12px; }
+.occupancy-note { color: var(--text-muted); font-size: .7rem; }
+.capacity-table { display: grid; gap: 6px; }
+.capacity-row { display: grid; grid-template-columns: minmax(180px, 1.5fr) minmax(100px, .6fr) minmax(120px, .7fr) auto; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.capacity-row > div strong, .capacity-row > div small { display: block; }
+.capacity-row .btn { padding: 7px 12px; }
+.allocation-status { margin: 0 0 14px; padding: 11px 13px; color: #17644e; background: #e9f5ef; border-radius: 9px; font-size: .82rem; }
+.allocation-status.is-infeasible { color: #9d382f; background: #fff0ed; }
+.allocation-route-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.allocation-route { padding: 15px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-secondary); min-width: 0; }
+.allocation-route > span { color: var(--text-muted); font-size: .63rem; font-weight: 700; letter-spacing: .08em; }
+.allocation-route h3 { margin: 5px 0; color: var(--text-primary); font-size: 1rem; }
+.allocation-route p { min-height: 45px; margin: 8px 0; color: var(--text-secondary); font-size: .72rem; line-height: 1.5; }
+.allocation-route-count { display: flex; justify-content: space-between; align-items: end; margin: 8px 0; }
+.allocation-route-count b { color: var(--text-primary); font-size: 1.35rem; }
+.allocation-route-count b small, .allocation-route-count span, .allocation-route > small { color: var(--text-muted); font-size: .68rem; font-weight: 500; }
+.assignment-list { margin-top: 14px; }
+.assignment-list > div { display: flex; align-items: center; gap: 12px; padding: 8px; border-bottom: 1px solid var(--border); font-size: .78rem; }
+.assignment-list strong { flex: 1; }
+.assignment-list span { color: var(--text-secondary); }
+.assignment-list em { color: #198267; font-size: .65rem; font-style: normal; }
+.occupancy-empty, .occupancy-disclaimer { color: var(--text-muted); font-size: .78rem; }
+.occupancy-disclaimer { margin: 14px 2px; }
+.occupant-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.occupant-safe-state, .occupant-emergency, .occupant-location { margin: 14px 0; padding: 22px; }
+.occupant-safe-state h2, .occupant-emergency h2 { color: var(--text-primary); }
+.occupant-safe-state p, .occupant-location > p { color: var(--text-muted); font-size: .8rem; }
+.occupant-safe-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: #126a4e; background: #e2f4ec; font-size: 1.3rem; }
+.occupant-alert { display: grid; gap: 5px; padding: 13px; border-radius: 9px; color: #94362e; background: #fff0ed; }
+.occupant-alert span { font-size: .77rem; }
+.occupant-route-changed { margin: 12px 0; padding: 11px 13px; color: #805110; background: #fff5df; border: 1px solid #edd49f; border-radius: 8px; font-size: .78rem; }
+.occupant-instructions { margin: 14px 0; padding: 12px 14px; background: var(--bg-secondary); border-radius: 9px; }
+.occupant-instructions h3 { margin: 0 0 8px; color: var(--text-primary); font-size: .85rem; }
+.occupant-instructions ol { margin: 0; padding-left: 20px; color: var(--text-secondary); font-size: .76rem; line-height: 1.7; }
+.occupant-route { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; list-style: none; padding: 0; }
+.occupant-route li { display: flex; gap: 9px; align-items: flex-start; padding: 11px; border: 1px solid var(--border); border-radius: 8px; }
+.occupant-route li > span { display: grid; place-items: center; width: 23px; height: 23px; flex: 0 0 23px; border-radius: 50%; color: #fff; background: #198267; font-size: .7rem; }
+.occupant-route li strong, .occupant-route li small { display: block; }
+.occupant-route li small { margin-top: 4px; color: var(--text-muted); font-size: .65rem; }
+.occupant-route li.route-unsafe { border-color: #c53d35; background: #fff0ed; }
+.occupant-route li.route-unsafe > span { background: #c53d35; }
+.occupant-destination { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; padding: 13px; background: var(--bg-secondary); border-radius: 9px; }
+.occupant-destination small, .occupant-destination strong { display: block; }
+.occupant-destination small { color: var(--text-muted); font-size: .67rem; }
+.occupant-destination strong { color: var(--text-primary); margin-top: 4px; }
+.occupant-confirmed-safe { padding: 12px; color: #126a4e; background: #e2f4ec; border-radius: 8px; }
+.occupant-location-form { display: flex; gap: 10px; }
+.occupant-location-form select { flex: 1; }
+@media (max-width: 700px) { .capacity-row { grid-template-columns: 1fr 1fr; } .capacity-row > div { grid-column: 1/-1; } .occupant-header { align-items: flex-start; } }

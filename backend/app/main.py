@@ -2,6 +2,7 @@
 ResQ Emergency Management — FastAPI Application Entry Point
 """
 import asyncio
+import copy
 import logging
 from contextlib import asynccontextmanager
 
@@ -13,11 +14,12 @@ from app.config import settings
 from app.database import init_db, AsyncSessionLocal
 from app.models.building import Building
 from app.models.user import User
+from app.models.incident import RoomOccupancy
 from app.core.security import hash_password
-from app.services.digital_twin import twin_registry, DEMO_BUILDING_GRAPH
+from app.services.digital_twin import twin_registry, BuildingDigitalTwin, DEMO_BUILDING_GRAPH
 from app.services.mqtt_service import mqtt_service
 from app.services.websocket_manager import ws_manager
-from app.routers import auth, buildings, incidents, routing, sensors, websocket
+from app.routers import auth, buildings, incidents, routing, sensors, websocket, occupancy
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("resq")
@@ -45,22 +47,53 @@ async def _seed_initial_data():
             db.add(building)
             await db.commit()
             logger.info("✅ Demo building seeded in database: bldg_001")
+        else:
+            # Add newly introduced demo nodes/edges without overwriting
+            # administrator-configured values already saved in PostgreSQL.
+            graph = copy.deepcopy(building.graph_json or {"nodes": [], "edges": []})
+            for key in ("nodes", "edges"):
+                stored = {item.get("node_id" if key == "nodes" else "edge_id"): item for item in graph.get(key, [])}
+                defaults = {item.get("node_id" if key == "nodes" else "edge_id"): item for item in DEMO_BUILDING_GRAPH.get(key, [])}
+                for item_id, default_item in defaults.items():
+                    stored.setdefault(item_id, default_item)
+                graph[key] = list(stored.values())
+            building.graph_json = graph
+            # Persist newly introduced demo graph nodes and links even when
+            # room occupancy rows were already seeded on an earlier startup.
+            await db.commit()
 
-        # Seed default admin user
-        result = await db.execute(select(User).where(User.email == "admin@resq.local"))
-        admin = result.scalar_one_or_none()
+        room_result = await db.execute(select(RoomOccupancy).where(RoomOccupancy.building_id == "bldg_001").limit(1))
+        if room_result.scalar_one_or_none() is None:
+            for node in DEMO_BUILDING_GRAPH.get("nodes", []):
+                if node.get("type") != "ROOM":
+                    continue
+                db.add(RoomOccupancy(
+                    building_id="bldg_001", node_id=node["node_id"],
+                    maximum_capacity=35 if node["node_id"] == "n_201" else node.get("capacity", 50),
+                    current_occupancy=30 if node["node_id"] == "n_201" else 0,
+                    source="SIMULATION" if node["node_id"] == "n_201" else "ADMIN_ESTIMATE",
+                ))
+            await db.commit()
+            logger.info("✅ Demo room capacities seeded; Room 201 starts at 30/35 simulated occupants")
+
+        # Bootstrap an admin only when an operator supplies credentials.
+        if settings.BOOTSTRAP_ADMIN_EMAIL and settings.BOOTSTRAP_ADMIN_PASSWORD:
+            result = await db.execute(select(User).where(User.email == settings.BOOTSTRAP_ADMIN_EMAIL))
+            admin = result.scalar_one_or_none()
+        else:
+            admin = True
         if not admin:
             admin = User(
-                name="ResQ Admin",
-                email="admin@resq.local",
-                password_hash=hash_password("Admin@123"),
+                name=settings.BOOTSTRAP_ADMIN_NAME,
+                email=settings.BOOTSTRAP_ADMIN_EMAIL,
+                password_hash=hash_password(settings.BOOTSTRAP_ADMIN_PASSWORD),
                 role="ADMIN",
                 building_id="bldg_001",
                 is_active=True,
             )
             db.add(admin)
             await db.commit()
-            logger.info("✅ Default admin user seeded: admin@resq.local (Admin@123)")
+            logger.info("✅ Bootstrap administrator created from environment configuration")
 
 
 @asynccontextmanager
@@ -75,7 +108,18 @@ async def lifespan(app: FastAPI):
     await _seed_initial_data()
 
     # 3. Load demo building digital twin
-    demo_twin = twin_registry.load_demo_building()
+    async with AsyncSessionLocal() as db:
+        building_result = await db.execute(select(Building).where(Building.id == "bldg_001"))
+        demo_building = building_result.scalar_one()
+        demo_twin = BuildingDigitalTwin(demo_building.id, demo_building.name)
+        demo_twin.load_from_dict(demo_building.graph_json or DEMO_BUILDING_GRAPH)
+        occupancy_result = await db.execute(select(RoomOccupancy).where(RoomOccupancy.building_id == demo_building.id))
+        for room in occupancy_result.scalars().all():
+            node = demo_twin.nodes.get(room.node_id)
+            if node:
+                node.capacity = room.maximum_capacity
+                node.current_occupancy = room.current_occupancy
+        twin_registry.register(demo_twin)
     logger.info(f"✅ Digital Twin loaded: {demo_twin.name} ({len(demo_twin.nodes)} nodes, {len(demo_twin.edges)} edges)")
 
     # 4. Register Digital Twin change → WebSocket broadcast callback
@@ -146,7 +190,7 @@ app = FastAPI(
 # CORS — allow admin dashboard and mobile dev servers
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],   # tighten in production
+    allow_origins=[origin.strip() for origin in settings.CORS_ORIGINS.split(",") if origin.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -162,6 +206,7 @@ app.include_router(incidents.router)
 app.include_router(routing.router)
 app.include_router(sensors.router)
 app.include_router(websocket.router)
+app.include_router(occupancy.router)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

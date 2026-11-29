@@ -6,9 +6,9 @@ services:
     image: postgres:15-alpine
     container_name: resq_db
     environment:
-      POSTGRES_USER: resq
-      POSTGRES_PASSWORD: resq_pass
-      POSTGRES_DB: resq_db
+      POSTGRES_USER: ${POSTGRES_USER:-resq}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}
+      POSTGRES_DB: ${POSTGRES_DB:-resq_db}
     ports:
       - "5432:5432"
     volumes:
@@ -28,7 +28,10 @@ services:
       - "9001:9001"
     volumes:
       - ./mosquitto.conf:/mosquitto/config/mosquitto.conf
-    command: mosquitto -c /mosquitto/config/mosquitto.conf
+    environment:
+      MQTT_USERNAME: ${MQTT_USERNAME:?Set MQTT_USERNAME in the root .env file}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?Set MQTT_PASSWORD in the root .env file}
+    command: /bin/sh -c 'mosquitto_passwd -b -c /mosquitto/data/passwd "$$MQTT_USERNAME" "$$MQTT_PASSWORD" && exec mosquitto -c /mosquitto/config/mosquitto.conf'
 
   # ─── ResQ Backend ─────────────────────────────────────────────────
   backend:
@@ -37,11 +40,18 @@ services:
       dockerfile: Dockerfile
     container_name: resq_backend
     environment:
-      DATABASE_URL: postgresql+asyncpg://resq:resq_pass@db:5432/resq_db
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-resq}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-resq_db}
       MQTT_HOST: mosquitto
       MQTT_PORT: 1883
-      SECRET_KEY: resq-dev-secret-change-in-prod
-      DEBUG: "true"
+      MQTT_USERNAME: ${MQTT_USERNAME}
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in the root .env file}
+      DEBUG: ${DEBUG:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:?Set BOOTSTRAP_ADMIN_EMAIL in the root .env file}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD in the root .env file}
+      BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-ResQ Administrator}
+      IOT_API_KEY: ${IOT_API_KEY:-}
     ports:
       - "8000:8000"
     depends_on:
@@ -63,8 +73,8 @@ services:
     ports:
       - "5173:5173"
     environment:
-      VITE_API_URL: http://localhost:8000
-      VITE_WS_URL: ws://localhost:8000
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+      VITE_WS_URL: ${VITE_WS_URL:-ws://localhost:8000}
     command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
     depends_on:
       - backend

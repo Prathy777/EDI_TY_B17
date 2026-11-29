@@ -3,8 +3,14 @@
  * Centralised HTTP + WebSocket communication with the backend.
  */
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
-const WS_BASE  = import.meta.env.VITE_WS_URL  || 'ws://localhost:8000'
+const currentProtocol = window.location.protocol
+const localApiHost = `${currentProtocol}//${window.location.hostname}:8000`
+const defaultApiHost = currentProtocol === 'https:' ? window.location.origin : localApiHost
+const API_BASE = import.meta.env.VITE_API_URL || defaultApiHost
+const defaultWsHost = currentProtocol === 'https:'
+  ? `wss://${window.location.host}`
+  : `ws://${window.location.hostname}:8000`
+const WS_BASE  = import.meta.env.VITE_WS_URL || defaultWsHost
 
 // ─── Token Store ─────────────────────────────────────────────────────────────
 let _token = localStorage.getItem('resq_token') || ''
@@ -15,6 +21,10 @@ export function setToken(t) {
 }
 
 export function getToken() { return _token }
+export function clearToken() {
+  _token = ''
+  localStorage.removeItem('resq_token')
+}
 
 function authHeaders() {
   return _token ? { Authorization: `Bearer ${_token}` } : {}
@@ -54,9 +64,10 @@ export const auth = {
     setToken(data.access_token)
     return data
   },
-  register: (name, email, password) =>
-    post('/auth/register', { name, email, password }),
+  register: (name, email, password, buildingId) =>
+    post('/auth/register', { name, email, password, building_id: buildingId }).then(data => { setToken(data.access_token); return data }),
   me: () => get('/auth/me'),
+  logout: async () => { try { await post('/auth/logout', {}) } finally { clearToken() } },
 }
 
 // ─── Buildings ────────────────────────────────────────────────────────────────
@@ -98,6 +109,17 @@ export const routing = {
   evacuate: (buildingId, startNode) =>
     get(`/routing/evacuate?building_id=${buildingId}&start_node=${startNode}`),
   exits: (buildingId) => get(`/routing/exits/${buildingId}`),
+  allocation: (incidentId) => get(`/routing/allocation/${incidentId}`),
+  assignment: () => get('/routing/assignment'),
+  allocate: (incidentId, planningHorizon = 10) => post('/routing/allocate', { incident_id: incidentId, planning_horizon_minutes: planningHorizon }),
+  updateLocation: (currentNode) => put('/routing/location', { current_node: currentNode }),
+  markAssignmentSafe: (incidentId) => post('/routing/assignment/safe', { incident_id: incidentId }),
+}
+
+export const occupancy = {
+  summary: (buildingId) => get(`/occupancy/${buildingId}`),
+  updateRoom: (buildingId, nodeId, data) => put(`/occupancy/${buildingId}/${nodeId}`, data),
+  updateLink: (buildingId, edgeId, data) => put(`/occupancy/${buildingId}/links/${edgeId}`, data),
 }
 
 // ─── Audit Log ────────────────────────────────────────────────────────────────

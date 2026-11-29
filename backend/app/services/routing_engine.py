@@ -95,6 +95,7 @@ class RoutingEngine:
         twin: BuildingDigitalTwin,
         start_node_id: str,
         accessibility_required: bool = False,
+        target_node_id: Optional[str] = None,
     ) -> RouteResult:
         """
         Find the safest evacuation route from start_node to any available exit/assembly point.
@@ -111,7 +112,8 @@ class RoutingEngine:
         # Find all valid target nodes
         targets = {
             n.node_id for n in twin.get_exits()
-            if not accessibility_required or n.accessible
+            if (not accessibility_required or n.accessible)
+            and (target_node_id is None or n.node_id == target_node_id)
         }
         if not targets:
             return RouteResult(

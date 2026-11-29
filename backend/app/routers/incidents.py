@@ -13,6 +13,7 @@ from app.core.security import get_current_user, require_security_or_admin
 from app.services.digital_twin import twin_registry, NodeStatus
 from app.services.websocket_manager import ws_manager
 from app.services.routing_engine import routing_engine
+from app.services.allocation import allocate_evacuation
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
 
@@ -43,6 +44,7 @@ class BlockPathRequest(BaseModel):
 async def list_incidents(
     building_id: Optional[str] = Query(None),
     state: Optional[str] = Query(None),
+    current_user: User = Depends(require_security_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     query = select(Incident)
@@ -59,7 +61,7 @@ async def list_incidents(
 
 
 @router.get("/{incident_id}")
-async def get_incident(incident_id: str, db: AsyncSession = Depends(get_db)):
+async def get_incident(incident_id: str, current_user: User = Depends(require_security_or_admin), db: AsyncSession = Depends(get_db)):
     i = await _get_incident_or_404(incident_id, db)
     return _incident_dict(i)
 
@@ -74,6 +76,8 @@ async def report_incident(
         raise HTTPException(status_code=400, detail=f"Invalid incident type. Valid: {VALID_TYPES}")
     if req.severity not in VALID_SEVERITIES:
         raise HTTPException(status_code=400, detail=f"Invalid severity. Valid: {VALID_SEVERITIES}")
+    if current_user.role not in ("ADMIN", "SECURITY") and current_user.building_id != req.building_id:
+        raise HTTPException(status_code=403, detail="You can only report incidents in your building")
 
     incident = Incident(
         building_id=req.building_id,
@@ -151,7 +155,19 @@ async def confirm_incident(
     # Broadcast evacuation alert
     await ws_manager.broadcast_evacuation_alert(building_id_str, _incident_dict(incident))
 
-    return _incident_dict(incident)
+    allocation = None
+    if twin and incident.origin_node:
+        try:
+            allocation = await allocate_evacuation(db, incident, twin)
+        except ValueError:
+            # Incident activation must still succeed if no occupancy/location
+            # data has been configured yet; admins can set it and allocate later.
+            allocation = None
+
+    response = _incident_dict(incident)
+    if allocation is not None:
+        response["evacuation_allocation"] = allocation
+    return response
 
 
 @router.post("/{incident_id}/reject")
@@ -213,12 +229,14 @@ async def block_path(
 
     changes = []
     if req.node_id:
+        twin.mark_node_blocked(str(incident.id), req.node_id)
         change = await twin.update_node_state(
             req.node_id, status=NodeStatus.BLOCKED, blocked=True
         )
         changes.append(change)
 
     if req.edge_id:
+        twin.mark_edge_blocked(str(incident.id), req.edge_id)
         change = await twin.update_edge_state(
             req.edge_id, passable=False, blocked=True
         )
@@ -266,7 +284,13 @@ async def block_path(
                incident.building_id, incident.id,
                {"node_id": req.node_id, "edge_id": req.edge_id})
 
-    return {"status": "blocked", "changes": len(changes)}
+    allocation = None
+    if changes and incident.state in ("ACTIVE", "CONFIRMED"):
+        try:
+            allocation = await allocate_evacuation(db, incident, twin)
+        except ValueError:
+            allocation = None
+    return {"status": "blocked", "changes": len(changes), "evacuation_allocation": allocation}
 
 
 # ---- helpers ----

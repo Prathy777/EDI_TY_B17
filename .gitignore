@@ -35,6 +35,11 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # Environment
+.env
+.env.*
+!.env.example
+backend/.env
+deployment/.env
 .env.local
 .env.*.local
 

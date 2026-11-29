@@ -6,6 +6,7 @@ const NAV_ITEMS = [
   { id: 'incidents', label: 'Incidents', icon: '🚨', section: 'MONITOR', badgeKey: 'activeIncidents' },
   { id: 'building-map', label: 'Building Map', icon: '🏢', section: 'MONITOR' },
   { id: 'sensors', label: 'Sensors', icon: '📡', section: 'MONITOR' },
+  { id: 'occupancy', label: 'Occupancy & Routes', icon: '↗', section: 'MONITOR' },
   { id: 'simulation', label: 'Simulation', icon: '🎬', section: 'CONTROL' },
   { id: 'audit-log', label: 'Audit Log', icon: '📋', section: 'CONTROL' },
 ]
@@ -55,7 +56,7 @@ export function Sidebar({ currentPage, onNavigate, buildingStatus, activeInciden
   )
 }
 
-export function Header({ currentPage, wsConnected }) {
+export function Header({ currentPage, wsConnected, onLogout }) {
   const [time, setTime] = useState(new Date())
   useEffect(() => {
     const t = setInterval(() => setTime(new Date()), 1000)
@@ -75,6 +76,7 @@ export function Header({ currentPage, wsConnected }) {
         <div className="header-time">
           {time.toLocaleTimeString('en-IN', { hour12: false })}
         </div>
+        <button className="btn btn-ghost" onClick={onLogout} aria-label="Sign out">Sign out</button>
       </div>
     </header>
   )
