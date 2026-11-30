@@ -73,8 +73,10 @@ services:
     ports:
       - "5173:5173"
     environment:
-      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
-      VITE_WS_URL: ${VITE_WS_URL:-ws://localhost:8000}
+      # Empty defaults let the dashboard derive API/WebSocket hosts from the
+      # browser URL, which works on phones using the host computer's LAN IP.
+      VITE_API_URL: ${VITE_API_URL:-}
+      VITE_WS_URL: ${VITE_WS_URL:-}
     command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
     depends_on:
       - backend

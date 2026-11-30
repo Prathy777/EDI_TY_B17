@@ -9,16 +9,23 @@ export default function LoginPage({ onLogin }) {
   const [mode, setMode] = useState('login')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
 
   const handleLogin = async (e) => {
     e.preventDefault()
     setLoading(true)
     setError('')
+    setSuccess('')
     try {
-      const data = mode === 'login'
-        ? await auth.login(email, password)
-        : await auth.register(name, email, password, buildingId)
-      onLogin(data)
+      if (mode === 'login') {
+        const data = await auth.login(email, password)
+        onLogin(data)
+      } else {
+        await auth.register(name, email, password, buildingId)
+        setPassword('')
+        setMode('login')
+        setSuccess('Account created. Sign in with your new email and password.')
+      }
     } catch (err) {
       setError(err.message || 'Login failed')
     } finally {
@@ -106,6 +113,13 @@ export default function LoginPage({ onLogin }) {
               fontSize: '0.82rem', color: 'var(--danger)',
             }}>{error}</div>
           )}
+          {success && (
+            <div role="status" style={{
+              background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)',
+              borderRadius: 8, padding: '10px 14px', marginBottom: 16,
+              fontSize: '0.82rem', color: 'var(--success, #22c55e)',
+            }}>{success}</div>
+          )}
 
           <button type="submit" className="btn btn-danger btn-lg" style={{ width: '100%', justifyContent: 'center' }} disabled={loading}>
             {loading ? <><span className="spinner" style={{ width: 16, height: 16 }} /> Please wait…</> : mode === 'login' ? '🔐 Sign In' : 'Create account'}
@@ -114,7 +128,7 @@ export default function LoginPage({ onLogin }) {
 
         <div style={{ marginTop: 16, textAlign: 'center', color: 'var(--text-muted)', fontSize: '.8rem' }}>
           {mode === 'login' ? 'Occupant joining this demo?' : 'Already registered?'}{' '}
-          <button type="button" className="btn btn-ghost" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
+          <button type="button" className="btn btn-ghost" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setSuccess('') }}>
             {mode === 'login' ? 'Create an account' : 'Sign in'}
           </button>
         </div>

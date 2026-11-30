@@ -65,7 +65,7 @@ export const auth = {
     return data
   },
   register: (name, email, password, buildingId) =>
-    post('/auth/register', { name, email, password, building_id: buildingId }).then(data => { setToken(data.access_token); return data }),
+    post('/auth/register', { name, email, password, building_id: buildingId }),
   me: () => get('/auth/me'),
   logout: async () => { try { await post('/auth/logout', {}) } finally { clearToken() } },
 }
@@ -124,7 +124,9 @@ export const occupancy = {
 
 // ─── Audit Log ────────────────────────────────────────────────────────────────
 export const audit = {
-  // Not a dedicated endpoint yet — can query through admin
+  history: (buildingId) => get(`/operator/history?building_id=${encodeURIComponent(buildingId)}`),
+  trail: (buildingId) => get(`/operator/audit?building_id=${encodeURIComponent(buildingId)}`),
+  reportUrl: (buildingId) => `${API_BASE}/operator/report.csv?building_id=${encodeURIComponent(buildingId)}`,
 }
 
 // ─── WebSocket ────────────────────────────────────────────────────────────────

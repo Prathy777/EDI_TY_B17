@@ -14,6 +14,7 @@ export default function OccupancyPage({ buildingId, buildingState, incidents, ws
     try {
       const data = await occupancyApi.summary(buildingId)
       setSummary(data)
+      setNotice('')
       setDrafts(Object.fromEntries(data.rooms.map(room => [room.node_id, { maximum_capacity: room.maximum_capacity, current_occupancy: room.current_occupancy, source: room.source }])))
       if (activeIncident) setAllocation(await routing.allocation(activeIncident.id))
       else setAllocation(null)
@@ -58,11 +59,12 @@ export default function OccupancyPage({ buildingId, buildingState, incidents, ws
     <div className="page-heading"><div><span className="map-kicker">BUILDING LOAD · EVACUATION FLOW</span><h1>Occupancy & Routes</h1><p>Configure room estimates and safe link throughput, then allocate people centrally during an active incident.</p></div></div>
     {notice && <div className="occupancy-notice" role="status">{notice}</div>}
     <div className="stat-grid occupancy-stats">
-      <Stat label="Estimated people" value={summary?.current_occupancy ?? '—'} caption="Registered + estimated room population" />
+      <Stat label="Estimated people" value={summary?.estimated_people ?? '—'} caption="Sum of room occupancy estimates" />
+      <Stat label="Registered occupants" value={summary?.registered_occupants ?? '—'} caption="Active occupant accounts in this building" />
       <Stat label="Room capacity" value={summary?.maximum_capacity ?? '—'} caption="Configured permitted capacity" />
-      <Stat label="Connected phones" value={summary?.connected_users ?? 0} caption="Authenticated WebSocket connections" />
+      <Stat label="Logged in now" value={summary?.connected_users ?? 0} caption="Distinct occupants with live app connections" />
       <Stat label="Allocated / requested" value={allocation ? `${allocation.occupants_assigned} / ${allocation.occupants_requested}` : '—'} caption={allocation?.feasible === false ? 'Capacity shortfall needs attention' : 'Current incident allocation'} />
-      <Stat label="Registered users safe" value={allocation?.registered_users_safe ?? 0} caption="Occupants who confirmed safety" />
+      <Stat label="People safe" value={summary?.active_incident_id ? summary.safe_occupants : '—'} caption={summary?.active_incident_id ? 'Occupants confirmed safe in active incident' : 'No active incident'} />
       <Stat label="Simulated occupants" value={allocation?.simulated_occupants ?? 0} caption="Included in capacity planning" />
     </div>
 
@@ -71,7 +73,7 @@ export default function OccupancyPage({ buildingId, buildingState, incidents, ws
       <div className="occupancy-room-grid">{rooms.map(room => {
         const draft = drafts[room.node_id] || room
         return <article className="occupancy-room" key={room.node_id}>
-          <div className="occupancy-room-title"><div><strong>{room.room_name}</strong><small>Floor {room.floor}</small></div><b>{room.current_occupancy}<i> / {room.maximum_capacity}</i></b></div>
+          <div className="occupancy-room-title"><div><strong>{room.room_name}</strong><small>Floor {room.floor}</small><small>{room.registered_occupants || 0} registered · {room.connected_occupants || 0} online</small></div><b>{room.current_occupancy}<i> / {room.maximum_capacity}</i></b></div>
           <div className="occupancy-meter"><span style={{ width: `${Math.min(100, room.occupancy_percent)}%` }} /></div>
           <div className="occupancy-inputs">
             <label>Estimated occupants<input type="number" min="0" max={draft.maximum_capacity} value={draft.current_occupancy} onChange={e => setDrafts(prev => ({ ...prev, [room.node_id]: { ...draft, current_occupancy: e.target.value } }))} /></label>

@@ -8,7 +8,7 @@ import SensorsPage from './pages/Sensors'
 import SimulationPage from './pages/Simulation'
 import OccupancyPage from './pages/Occupancy'
 import OccupantPage from './pages/Occupant'
-import { getToken, clearToken, buildings, incidents as incidentApi, auth } from './services/api'
+import { getToken, clearToken, buildings, incidents as incidentApi, auth, audit } from './services/api'
 import { ResQWebSocket } from './services/api'
 import './index.css'
 
@@ -141,7 +141,9 @@ export default function App() {
       case 'occupancy':
         return <OccupancyPage buildingId={activeBuildingId} buildingState={buildingState} incidents={incidents} wsEvents={wsEvents} />
       case 'audit-log':
-        return <AuditLogPage events={wsEvents} />
+        return <AuditLogPage buildingId={activeBuildingId} />
+      case 'history':
+        return <HistoryPage buildingId={activeBuildingId} />
       default:
         return <DashboardPage buildingState={buildingState} incidents={incidents} wsEvents={wsEvents} buildingId={DEMO_BUILDING_ID} />
     }
@@ -163,18 +165,21 @@ export default function App() {
   )
 }
 
-function AuditLogPage({ events }) {
+function AuditLogPage({ buildingId }) {
+  const [events, setEvents] = useState([])
+  const [error, setError] = useState('')
+  useEffect(() => { audit.trail(buildingId).then(setEvents).catch(e => setError(e.message)) }, [buildingId])
   return (
     <div className="page">
       <div className="card">
         <div className="card-header">
           <span className="card-title">Building event history</span>
-          <span className="badge badge-info">{events.length} this session</span>
+          <span className="badge badge-info">{events.length} recorded</span>
         </div>
         {events.length === 0 ? (
           <div className="empty-state">
-            <strong>No live events received</strong>
-            <span>Building updates will appear here when the ResQ server sends them.</span>
+            <strong>No audit events recorded</strong>
+            <span>Operator actions and drill events will appear here after they are recorded.</span>
           </div>
         ) : (
           <div className="event-history">
@@ -182,15 +187,37 @@ function AuditLogPage({ events }) {
               <div className="event-history-row" key={`${event.type || 'event'}-${event.timestamp || index}-${index}`}>
                 <span className="event-history-mark" />
                 <div className="event-history-content">
-                  <strong>{String(event.type || 'Building update').replace(/_/g, ' ')}</strong>
-                  <span>{event.message || event.data?.message || event.data?.location_description || 'ResQ building state update'}</span>
+                  <strong>{String(event.action || 'Building update').replace(/_/g, ' ')}</strong>
+                  <span>{event.actor_type || 'SYSTEM'} · {JSON.stringify(event.details)}</span>
                 </div>
-                <time>{event.timestamp ? new Date(event.timestamp).toLocaleTimeString('en-IN', { hour12: false }) : 'Live'}</time>
+                <time>{event.timestamp ? new Date(event.timestamp).toLocaleString('en-IN') : ''}</time>
               </div>
             ))}
           </div>
         )}
       </div>
+      {error && <p role="alert">Could not load audit trail: {error}</p>}
     </div>
   )
+}
+
+function HistoryPage({ buildingId }) {
+  const [history, setHistory] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => { audit.history(buildingId).then(setHistory).catch(e => setError(e.message)) }, [buildingId])
+  const download = async () => {
+    try {
+      const token = getToken()
+      const response = await fetch(audit.reportUrl(buildingId), { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      if (!response.ok) throw new Error((await response.json()).detail || 'Report export failed')
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a'); link.href = url; link.download = `resq-report-${buildingId}.csv`; link.click(); URL.revokeObjectURL(url)
+    } catch (e) { setError(e.message) }
+  }
+  return <div className="page"><div className="card"><div className="card-header"><span className="card-title">Incident & evacuation history</span><button className="btn btn-primary" onClick={download}>Download CSV report</button></div>
+    {error && <p role="alert">{error}</p>}{!history ? <p>Loading history…</p> : <>
+      <h3>Incidents ({history.incidents.length})</h3><div className="table-wrap"><table><thead><tr><th>Type</th><th>Mode</th><th>Severity</th><th>Status</th><th>Origin</th><th>Reported</th><th>Resolved</th></tr></thead><tbody>{history.incidents.map(i => <tr key={i.id}><td>{i.type}</td><td>{i.drill ? 'DRILL' : 'LIVE'}</td><td>{i.severity}</td><td>{i.state}</td><td>{i.origin_node || '—'}</td><td>{new Date(i.reported_at).toLocaleString()}</td><td>{i.resolved_at ? new Date(i.resolved_at).toLocaleString() : '—'}</td></tr>)}</tbody></table></div>
+      <h3>Evacuation sessions ({history.evacuations.length})</h3><div className="table-wrap"><table><thead><tr><th>Incident</th><th>Status</th><th>Start</th><th>Exit / target</th><th>Started</th><th>Safe at</th></tr></thead><tbody>{history.evacuations.map(s => <tr key={s.id}><td>{s.incident_id?.slice(0, 8) || '—'}</td><td>{s.status}</td><td>{s.start_node || '—'}</td><td>{s.target_node || '—'}</td><td>{new Date(s.started_at).toLocaleString()}</td><td>{s.safe_at ? new Date(s.safe_at).toLocaleString() : '—'}</td></tr>)}</tbody></table></div>
+      <h3>Route plan versions ({history.allocations.length})</h3><ul>{history.allocations.map((a, i) => <li key={`${a.incident_id}-${a.version}-${i}`}>{a.created_at ? new Date(a.created_at).toLocaleString() : ''} · incident {a.incident_id.slice(0, 8)} · v{a.version} · {a.assigned}/{a.requested} assigned · {a.feasible ? 'feasible' : 'infeasible'}</li>)}</ul>
+    </>}</div></div>
 }

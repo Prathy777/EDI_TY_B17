@@ -65,6 +65,7 @@ export default function SimulationPage({ buildingId, incidents }) {
   const [blockEdge, setBlockEdge] = useState('')
   const [activeIncident, setActiveIncident] = useState('')
   const [scenarioRunning, setScenarioRunning] = useState(false)
+  const [drillMode, setDrillMode] = useState(false)
 
   const addLog = (msg, type = 'info') => {
     const ts = new Date().toLocaleTimeString()
@@ -80,7 +81,8 @@ export default function SimulationPage({ buildingId, incidents }) {
         origin_node: originNode,
         severity,
         auto_confirm: autoConfirm,
-        description: `[ADMIN SIM] ${incidentType} at ${originNode}`,
+        drill_mode: drillMode,
+        description: `${drillMode ? '[DRILL]' : '[ADMIN SIM]'} ${incidentType} at ${originNode}`,
       })
       addLog(`✅ ${incidentType} simulated at ${originNode} → incident ${result.incident_id?.slice(0, 8)}… [${result.incident_state}]`, 'success')
       setActiveIncident(result.incident_id)
@@ -118,7 +120,8 @@ export default function SimulationPage({ buildingId, incidents }) {
           origin_node: step.origin_node,
           severity: step.severity,
           auto_confirm: true,
-          description: `[SCENARIO] ${step.label}`,
+          drill_mode: drillMode,
+          description: `${drillMode ? '[DRILL]' : '[SCENARIO]'} ${step.label}`,
         })
         addLog(`✅ ${step.incident_type} confirmed at ${step.origin_node}`, 'success')
         lastIncidentId = result.incident_id
@@ -139,6 +142,14 @@ export default function SimulationPage({ buildingId, incidents }) {
 
         {/* Left: Controls */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+
+          <div className="card">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 600 }}>
+              <input type="checkbox" checked={drillMode} onChange={e => setDrillMode(e.target.checked)} />
+              Training drill mode
+            </label>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: 0 }}>Drill events are labeled and recorded separately, but still update the shared demo building and connected clients. Use only in a test building.</p>
+          </div>
 
           {/* Custom Event */}
           <div className="card">

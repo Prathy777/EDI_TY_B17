@@ -8,7 +8,8 @@ const NAV_ITEMS = [
   { id: 'sensors', label: 'Sensors', icon: '📡', section: 'MONITOR' },
   { id: 'occupancy', label: 'Occupancy & Routes', icon: '↗', section: 'MONITOR' },
   { id: 'simulation', label: 'Simulation', icon: '🎬', section: 'CONTROL' },
-  { id: 'audit-log', label: 'Audit Log', icon: '📋', section: 'CONTROL' },
+  { id: 'history', label: 'History & Reports', icon: '🗂️', section: 'CONTROL' },
+  { id: 'audit-log', label: 'Audit Trail', icon: '📋', section: 'CONTROL' },
 ]
 
 export function Sidebar({ currentPage, onNavigate, buildingStatus, activeIncidents }) {

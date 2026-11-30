@@ -3,13 +3,13 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_current_user, require_admin
 from app.database import get_db
 from app.models.building import Building
-from app.models.incident import Incident, RoomOccupancy
+from app.models.incident import AuditLog, EvacuationAssignment, Incident, RoomOccupancy
 from app.models.user import User
 from app.services.digital_twin import NodeType, twin_registry
 from app.services.websocket_manager import ws_manager
@@ -40,6 +40,35 @@ async def occupancy_summary(
         raise HTTPException(status_code=403, detail="You are not a member of this building")
     result = await db.execute(select(RoomOccupancy).where(RoomOccupancy.building_id == building_id).order_by(RoomOccupancy.node_id))
     rooms = result.scalars().all()
+    user_result = await db.execute(select(User.id, User.current_node).where(
+        User.building_id == building_id, User.role == "USER", User.is_active.is_(True)
+    ))
+    occupants = user_result.all()
+    connected_ids = ws_manager.get_connected_occupant_user_ids(building_id)
+    registered_by_room: dict[str, int] = {}
+    connected_by_room: dict[str, int] = {}
+    for user_id, node_id in occupants:
+        if node_id:
+            registered_by_room[node_id] = registered_by_room.get(node_id, 0) + 1
+            if str(user_id) in connected_ids:
+                connected_by_room[node_id] = connected_by_room.get(node_id, 0) + 1
+
+    incident_result = await db.execute(select(Incident).where(
+        Incident.building_id == building_id,
+        Incident.state.in_(("ACTIVE", "CONFIRMED")),
+    ).order_by(Incident.confirmed_at.desc().nullslast()).limit(1))
+    active_incident = incident_result.scalar_one_or_none()
+    safe_occupants = 0
+    if active_incident:
+        assignment_result = await db.execute(select(EvacuationAssignment).where(
+            EvacuationAssignment.incident_id == active_incident.id,
+            EvacuationAssignment.user_id.is_not(None),
+        ).order_by(desc(EvacuationAssignment.assignment_version), desc(EvacuationAssignment.assigned_at)))
+        latest_by_user = {}
+        for assignment in assignment_result.scalars().all():
+            latest_by_user.setdefault(str(assignment.user_id), assignment)
+        safe_occupants = sum(1 for assignment in latest_by_user.values() if assignment.status == "SAFE")
+
     twin = twin_registry.get(building_id)
     nodes = twin.nodes if twin else {}
     by_floor = {}
@@ -60,13 +89,19 @@ async def occupancy_summary(
             "occupancy_percent": round(room.current_occupancy / room.maximum_capacity * 100, 1),
             "source": room.source,
             "updated_at": room.updated_at.isoformat() if room.updated_at else None,
+            "registered_occupants": registered_by_room.get(room.node_id, 0),
+            "connected_occupants": connected_by_room.get(room.node_id, 0),
         })
     response = {
         "building_id": building_id,
         "current_occupancy": sum(room.current_occupancy for room in rooms),
+        "estimated_people": sum(room.current_occupancy for room in rooms),
         "maximum_capacity": sum(room.maximum_capacity for room in rooms),
         "floors": list(by_floor.values()), "rooms": room_items,
-        "connected_users": ws_manager.connection_count(building_id),
+        "registered_occupants": len(occupants),
+        "connected_users": len(connected_ids),
+        "safe_occupants": safe_occupants,
+        "active_incident_id": str(active_incident.id) if active_incident else None,
     }
     if current_user.role in ("ADMIN", "SECURITY") and twin:
         response["links"] = [{"edge_id": edge.edge_id, "from_node": edge.from_node, "to_node": edge.to_node, "maximum_occupancy": edge.capacity, "throughput_per_minute": edge.throughput_per_minute, "occupancy_estimate": edge.occupancy_estimate, "congestion": edge.state.congestion, "available": edge.state.passable and not edge.state.blocked} for edge in twin.edges.values()]
@@ -99,6 +134,9 @@ async def update_room_occupancy(
     row.source = req.source
     row.updated_by = current_user.id
     row.updated_at = datetime.now(timezone.utc)
+    db.add(AuditLog(actor_type="ADMIN", actor_id=str(current_user.id), action="ROOM_OCCUPANCY_UPDATED",
+                    building_id=building_id, details={"node_id": node_id, "capacity": req.maximum_capacity,
+                                                      "occupancy": req.current_occupancy, "source": req.source}))
     node.capacity = req.maximum_capacity
     node.current_occupancy = req.current_occupancy
     await db.flush()
@@ -127,6 +165,9 @@ async def update_link_capacity(
         raise HTTPException(status_code=404, detail="Building not found")
     edge.capacity = req.maximum_occupancy
     edge.throughput_per_minute = req.throughput_per_minute
+    db.add(AuditLog(actor_type="ADMIN", actor_id=str(current_user.id), action="LINK_CAPACITY_UPDATED",
+                    building_id=building_id, details={"edge_id": edge_id, "maximum_occupancy": req.maximum_occupancy,
+                                                      "throughput_per_minute": req.throughput_per_minute}))
     if building.graph_json:
         graph = dict(building.graph_json)
         graph["edges"] = [dict(item, capacity=req.maximum_occupancy, throughput_per_minute=req.throughput_per_minute) if item.get("edge_id") == edge_id else item for item in graph.get("edges", [])]

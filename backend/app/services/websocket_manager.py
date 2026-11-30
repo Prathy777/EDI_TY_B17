@@ -130,6 +130,20 @@ class ConnectionManager:
     def get_connected_users(self, building_id: str) -> list[str]:
         return [c["user_id"] for c in self._building_connections.get(building_id, [])]
 
+    def get_connected_occupant_user_ids(self, building_id: str) -> set[str]:
+        """Distinct occupants with a live authenticated browser/WebSocket session."""
+        return {
+            c["user_id"] for c in self._building_connections.get(building_id, [])
+            if c["role"] in ("USER", "OCCUPANT")
+        }
+
+    def get_connected_occupant_user_ids(self, building_id: str) -> set[str]:
+        """Distinct occupants with a live authenticated browser/WebSocket session."""
+        return {
+            c["user_id"] for c in self._building_connections.get(building_id, [])
+            if c["role"] in ("USER", "OCCUPANT")
+        }
+
     def connection_count(self, building_id: str) -> int:
         return len(self._building_connections.get(building_id, []))
 

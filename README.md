@@ -30,6 +30,8 @@ Open `http://localhost:5173`; API docs are at `http://localhost:8000/docs`. The 
 
 For testing on phones on the same Wi-Fi, use the computer's LAN IP address for the dashboard and API, and set `CORS_ORIGINS` to the dashboard origin. The browser API client derives its API/WebSocket host from the page unless `VITE_API_URL` / `VITE_WS_URL` are explicitly set. The firewall must allow the selected ports.
 
+See [`docs/OPERATIONS.md`](docs/OPERATIONS.md) for the full same-Wi-Fi setup, key rotation process, rate-limit scope, drill behavior, and operator reports.
+
 ## Three-phone demo
 
 1. Log in to the dashboard as the bootstrap administrator. Keep `bldg_001` selected.
@@ -67,3 +69,4 @@ For internet access, deploy the backend and database on a server/container platf
 - `admin-dashboard`: React/Vite admin and occupant experiences
 - `iot-simulator`: MQTT/HTTP demo sensor simulator
 - `docs/TECHNICAL_DOC.md`: existing technical notes
+- `docs/OPERATIONS.md`: same-Wi-Fi device setup, key rotation, rate limits, audit and drill guidance

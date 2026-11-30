@@ -45,7 +45,7 @@ export default function OccupantPage({ user, wsEvents = [], onLogout }) {
 
   return <main className="page occupant-page">
     <header className="occupant-header">
-      <div><span className="map-kicker">RESQ · OCCUPANT GUIDANCE</span><h1>Hello, {user.name}</h1><p>Building: {state?.name || BUILDING_ID}</p></div>
+      <div><span className="map-kicker">RESQ · OCCUPANT GUIDANCE</span><h1>Hello, {user.name}</h1><p>Building: {state?.name || buildingId}</p></div>
       <button className="btn btn-ghost" onClick={onLogout}>Sign out</button>
     </header>
     {notice && <div className="card" role="status">{notice}</div>}

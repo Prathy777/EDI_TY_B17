@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, func
 from pydantic import BaseModel
 from app.database import get_db
-from app.models.incident import EvacuationSession
+from app.models.incident import AuditLog, EvacuationSession
 from app.models.user import User
 from app.core.security import get_current_user, require_admin
 from app.models.incident import EvacuationAllocation, EvacuationAssignment, Incident
@@ -325,6 +325,9 @@ async def mark_assignment_safe(
     current_user.current_node = assignment.assembly_node or assignment.exit_node
     current_user.last_seen = datetime.now(timezone.utc)
     await db.flush()
+    db.add(AuditLog(actor_type="USER", actor_id=str(current_user.id), action="OCCUPANT_MARKED_SAFE",
+                    building_id=assignment.building_id, incident_id=iid,
+                    details={"assignment_version": assignment.assignment_version, "participant_key": assignment.participant_key}))
     event = {"type": "EVACUATION_STATUS_UPDATED", "user_id": str(current_user.id), "user_name": current_user.name, "status": "SAFE", "incident_id": req.incident_id}
     from app.services.websocket_manager import ws_manager
     await ws_manager.broadcast_to_admins({**event, "building_id": assignment.building_id})
@@ -419,6 +422,9 @@ async def mark_safe(
     session.safe_at = datetime.now(timezone.utc)
     current_user.current_node = session.target_node
     await db.flush()
+    db.add(AuditLog(actor_type="USER", actor_id=str(current_user.id), action="EVACUATION_SESSION_MARKED_SAFE",
+                    building_id=session.building_id, incident_id=session.incident_id,
+                    details={"session_id": str(session.id)}))
 
     if session.incident_id:
         assignment_result = await db.execute(select(EvacuationAssignment).where(

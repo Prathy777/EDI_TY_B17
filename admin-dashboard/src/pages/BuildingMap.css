@@ -9,12 +9,13 @@
 .is-alert { background: #fbe9e6; color: #a8322b; }
 .is-alert .live-status-mark { background: #c53d35; box-shadow: 0 0 0 4px rgba(197,61,53,.12); }
 .map-summary-strip { display: flex; align-items: center; gap: 0; padding: 16px 20px; margin-bottom: 18px; background: #183c37; border-radius: 13px; color: white; }
-.map-summary-strip > div:not(.map-sync) { min-width: 142px; display: flex; align-items: baseline; gap: 8px; padding: 0 18px; border-right: 1px solid rgba(255,255,255,.16); }
+.map-summary-strip > div:not(.map-sync) { min-width: 0; flex: 1; display: flex; align-items: baseline; gap: 7px; padding: 0 10px; border-right: 1px solid rgba(255,255,255,.16); }
 .map-summary-strip > div:first-child { padding-left: 0; }
 .map-summary-strip strong { font-size: 1.28rem; font-weight: 750; }
 .map-summary-strip span { color: #c0d0cb; font-size: .72rem; }
 .map-summary-strip .summary-alert strong { color: #ffb4aa; }
 .map-summary-strip .summary-alert span { color: #ffd1cb; }
+.map-summary-strip .people-safe-summary strong { color: #a9edc2; }
 .map-sync { display: flex; align-items: center; gap: 8px; margin-left: auto; color: #d7e5df !important; font-size: .72rem; white-space: nowrap; }
 .map-sync .conn-dot.connected { background: #7fd4a5; }
 .demo-tools-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-bottom: 15px; }
@@ -92,6 +93,7 @@
 .zone-card-type { color: var(--zone-ink); opacity: .76; font-size: clamp(6px, .63vw, 9px); font-weight: 800; letter-spacing: .1em; white-space: nowrap; }
 .zone-card strong { max-width: 100%; overflow: hidden; color: #202c2a; font-size: clamp(9px, .92vw, 13px); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .zone-card-meta { display: flex; align-items: center; gap: 4px; max-width: 100%; overflow: hidden; color: #697770; font-size: clamp(6px, .67vw, 9px); white-space: nowrap; text-overflow: ellipsis; }
+.zone-card-presence { display: block; max-width: 100%; overflow: hidden; color: #176f64; font-size: clamp(6px, .61vw, 8px); font-weight: 750; white-space: nowrap; text-overflow: ellipsis; }
 .hazard-marker { width: 6px; height: 6px; display: inline-block; flex: 0 0 auto; border-radius: 1px; background: #c53d35; transform: rotate(45deg); }
 .route-tag { position: absolute; right: 5px; top: 4px; padding: 2px 4px; border-radius: 3px; background: #176f64; color: #fff; font-size: 6px; font-weight: 800; letter-spacing: .04em; }
 .type-corridor { border-radius: 7px; }

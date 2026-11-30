@@ -39,6 +39,7 @@ class SimulationEventRequest(BaseModel):
     severity: str = "HIGH"
     auto_confirm: bool = True   # auto-confirm without admin verification
     description: str = "Simulation event"
+    drill_mode: bool = False
 
 
 @router.get("/{building_id}")
@@ -169,7 +170,7 @@ async def simulate_event(
         description=req.description,
         reported_by=current_user.id,
         confidence=0.95,
-        sources=[{"type": "SIMULATION", "admin_id": str(current_user.id), "confidence": 0.95}],
+        sources=[{"type": "DRILL" if req.drill_mode else "SIMULATION", "admin_id": str(current_user.id), "confidence": 0.95}],
     )
     db.add(incident)
     await db.flush()
@@ -202,10 +203,10 @@ async def simulate_event(
     log = AuditLog(
         actor_type="ADMIN",
         actor_id=str(current_user.id),
-        action="SIMULATION_TRIGGERED",
+        action="DRILL_EVENT_RECORDED" if req.drill_mode else "SIMULATION_TRIGGERED",
         building_id=req.building_id,
         incident_id=incident.id,
-        details={"incident_type": req.incident_type, "origin_node": req.origin_node},
+        details={"incident_type": req.incident_type, "origin_node": req.origin_node, "drill": req.drill_mode},
     )
     db.add(log)
     await db.flush()

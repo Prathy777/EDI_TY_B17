@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { buildings as buildingApi, incidents as incidentApi, routing, sensors as sensorApi } from '../services/api'
+import { buildings as buildingApi, incidents as incidentApi, occupancy as occupancyApi, routing, sensors as sensorApi } from '../services/api'
 import './BuildingMap.css'
 
 const FLOOR_ORDER = [2, 1, 0]
@@ -93,6 +93,7 @@ export default function BuildingMapPage({ buildingState, buildingId, incidents =
   const [routeLoading, setRouteLoading] = useState(false)
   const [actionLoading, setActionLoading] = useState(false)
   const [notice, setNotice] = useState(null)
+  const [occupancySummary, setOccupancySummary] = useState(null)
 
   const nodes = buildingState?.nodes || []
   const edges = buildingState?.edges || []
@@ -111,6 +112,15 @@ export default function BuildingMapPage({ buildingState, buildingId, incidents =
   }).filter(Boolean))
   const brokenCount = edges.filter(edgeIsBlocked).length
   const openCount = edges.length - brokenCount
+  const roomPresenceByNode = useMemo(() => Object.fromEntries((occupancySummary?.rooms || []).map(room => [room.node_id, room])), [occupancySummary])
+
+  useEffect(() => {
+    let current = true
+    const refreshPresence = () => occupancyApi.summary(buildingId).then(data => { if (current) setOccupancySummary(data) }).catch(() => {})
+    refreshPresence()
+    const timer = setInterval(refreshPresence, 5000)
+    return () => { current = false; clearInterval(timer) }
+  }, [buildingId])
 
   useEffect(() => {
     let current = true
@@ -205,6 +215,10 @@ export default function BuildingMapPage({ buildingState, buildingId, incidents =
         <div><strong>{openCount}</strong><span>open connections</span></div>
         <div className={brokenCount ? 'summary-alert' : ''}><strong>{brokenCount}</strong><span>blocked connections</span></div>
         <div><strong>{activeIncidents.length}</strong><span>active incidents</span></div>
+        <div><strong>{occupancySummary?.estimated_people ?? '—'}</strong><span>estimated people</span></div>
+        <div><strong>{occupancySummary?.registered_occupants ?? '—'}</strong><span>occupant accounts</span></div>
+        <div><strong>{occupancySummary?.connected_users ?? '—'}</strong><span>logged in now</span></div>
+        <div className={occupancySummary?.safe_occupants ? 'people-safe-summary' : ''}><strong>{occupancySummary?.active_incident_id ? occupancySummary.safe_occupants : '—'}</strong><span>safe confirmations</span></div>
         <div className="map-sync"><span className="conn-dot connected" /> Live digital twin</div>
       </div>
 
@@ -304,6 +318,7 @@ export default function BuildingMapPage({ buildingState, buildingId, incidents =
             routeEdgeIds={routeEdgeIds}
             selectedNodeId={selectedNodeId}
             selectedEdgeId={selectedEdgeId}
+            roomPresenceByNode={roomPresenceByNode}
             onSelectNode={setSelectedNodeId}
             onSelectEdge={setSelectedEdgeId}
             selectedNode={selectedNode}
@@ -351,7 +366,7 @@ export default function BuildingMapPage({ buildingState, buildingId, incidents =
   )
 }
 
-function FloorPanel({ floor, nodes, edges, nodesById, routeNodeIds, routeEdgeIds, selectedNodeId, selectedEdgeId, onSelectNode, onSelectEdge, selectedNode }) {
+function FloorPanel({ floor, nodes, edges, nodesById, routeNodeIds, routeEdgeIds, selectedNodeId, selectedEdgeId, onSelectNode, onSelectEdge, selectedNode, roomPresenceByNode }) {
   const edgeData = edges.map(edge => ({ edge, shape: connectionPath(edge, nodesById) })).filter(entry => entry.shape)
   const edgeStyle = (edge) => {
     if (edgeIsBlocked(edge)) return { stroke: '#c53d35', dash: '12 10', state: 'broken' }
@@ -395,7 +410,7 @@ function FloorPanel({ floor, nodes, edges, nodesById, routeNodeIds, routeEdgeIds
             )
           })}
         </svg>
-        {nodes.map(node => <ZoneCard key={node.node_id} node={node} selected={node.node_id === selectedNodeId} onSelect={() => onSelectNode(node.node_id)} route={routeNodeIds.has(node.node_id)} />)}
+        {nodes.map(node => <ZoneCard key={node.node_id} node={node} selected={node.node_id === selectedNodeId} onSelect={() => onSelectNode(node.node_id)} route={routeNodeIds.has(node.node_id)} presence={roomPresenceByNode[node.node_id]} />)}
         {nodes.length === 0 && <div className="floor-no-data">No zones are mapped on this floor.</div>}
       </div>
       </div>
@@ -403,7 +418,7 @@ function FloorPanel({ floor, nodes, edges, nodesById, routeNodeIds, routeEdgeIds
   )
 }
 
-function ZoneCard({ node, selected, onSelect, route }) {
+function ZoneCard({ node, selected, onSelect, route, presence }) {
   const position = nodeCenter(node)
   const size = nodeSize(node.type)
   const status = node.state?.status || 'SAFE'
@@ -415,7 +430,7 @@ function ZoneCard({ node, selected, onSelect, route }) {
       className={`zone-card type-${node.type.toLowerCase()} status-${status.toLowerCase()} ${selected ? 'is-selected' : ''} ${route ? 'is-on-route' : ''}`}
       style={{ left: `${position.x / MAP_WIDTH * 100}%`, top: `${position.y / MAP_HEIGHT * 100}%`, width: `${size.w / MAP_WIDTH * 100}%`, minHeight: `${size.h}px`, '--zone-fill': palette.fill, '--zone-stroke': palette.stroke, '--zone-ink': palette.ink }}
       onClick={onSelect}
-      title={`${node.label} · ${status}`}
+      title={`${node.label} · ${status}${presence ? ` · ${occupancy} estimated · ${presence.registered_occupants} registered · ${presence.connected_occupants} online` : ''}`}
     >
       <span className="zone-card-accent" />
       <span className="zone-card-type">{TYPE_LABEL[node.type] || node.type}</span>
@@ -423,6 +438,7 @@ function ZoneCard({ node, selected, onSelect, route }) {
       <span className="zone-card-meta">
         {hazard ? <><i className="hazard-marker" />{node.state?.hazard_type?.replace(/_/g, ' ') || status}</> : node.type === 'STAIRCASE' ? 'UP / DOWN' : `${occupancy} / ${node.capacity || '—'} occupants`}
       </span>
+      {node.type === 'ROOM' && presence && <span className="zone-card-presence">{presence.registered_occupants} registered · {presence.connected_occupants} online</span>}
       {route && <span className="route-tag">SAFE ROUTE</span>}
     </button>
   )

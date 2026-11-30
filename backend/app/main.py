@@ -4,10 +4,14 @@ ResQ Emergency Management — FastAPI Application Entry Point
 import asyncio
 import copy
 import logging
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Request
+from fastapi.responses import JSONResponse
 
 from sqlalchemy import select
 from app.config import settings
@@ -19,7 +23,7 @@ from app.core.security import hash_password
 from app.services.digital_twin import twin_registry, BuildingDigitalTwin, DEMO_BUILDING_GRAPH
 from app.services.mqtt_service import mqtt_service
 from app.services.websocket_manager import ws_manager
-from app.routers import auth, buildings, incidents, routing, sensors, websocket, occupancy
+from app.routers import auth, buildings, incidents, routing, sensors, websocket, occupancy, operator
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("resq")
@@ -187,6 +191,36 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Per-process sliding-window limits for browser/API clients. Put the API behind
+# a trusted reverse proxy and use a shared store (e.g. Redis) for multi-worker deployments.
+_request_buckets = defaultdict(deque)
+_RATE_LIMITS = {"/auth/login": (10, 60), "/auth/register": (5, 60), "/incidents/report": (20, 60), "/sensors/simulate": (10, 60)}
+_last_bucket_prune = 0.0
+
+@app.middleware("http")
+async def rate_limit_sensitive_routes(request: Request, call_next):
+    global _last_bucket_prune
+    rule = _RATE_LIMITS.get(request.url.path)
+    if rule:
+        limit, window = rule
+        # Only trust the socket peer here; forwarded headers are user supplied
+        # unless an explicitly trusted proxy normalizes them first.
+        client = request.client.host if request.client else "unknown"
+        key = (client, request.url.path)
+        now = time.monotonic()
+        if now - _last_bucket_prune > 60:
+            stale = [bucket_key for bucket_key, values in _request_buckets.items() if not values or now - values[-1] >= 60]
+            for bucket_key in stale:
+                _request_buckets.pop(bucket_key, None)
+            _last_bucket_prune = now
+        bucket = _request_buckets[key]
+        while bucket and now - bucket[0] >= window:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            return JSONResponse({"detail": "Too many requests; retry shortly."}, status_code=429, headers={"Retry-After": str(window)})
+        bucket.append(now)
+    return await call_next(request)
+
 # CORS — allow admin dashboard and mobile dev servers
 app.add_middleware(
     CORSMiddleware,
@@ -207,6 +241,7 @@ app.include_router(routing.router)
 app.include_router(sensors.router)
 app.include_router(websocket.router)
 app.include_router(occupancy.router)
+app.include_router(operator.router)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
